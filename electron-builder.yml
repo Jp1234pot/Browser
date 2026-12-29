@@ -13,6 +13,8 @@ files:
 asar: true
 npmRebuild: false
 linux:
+  category: Utility
+  desktopName: browser
   target:
     - AppImage
 win:
