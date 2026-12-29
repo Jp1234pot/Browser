@@ -26,3 +26,5 @@ jobs:
           npm audit --audit-level=moderate
       - run: npm run typecheck
       - run: npm run build
+      - name: Verify electron-builder packaging
+        run: npm run package
