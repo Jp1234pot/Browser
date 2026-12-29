@@ -33,7 +33,8 @@ export interface BrowserAPI {
     remove(serverId: string): Promise<McpServerState[]>;
     setEnabled(serverId: string, enabled: boolean): Promise<McpServerState[]>;
     reconnect(serverId: string): Promise<McpServerState[]>;
-    callTool(serverId: string, name: string, args: Record<string, unknown>): Promise<McpToolCallResult>;
+    callTool(serverId: string, name: string, args: Record<string, unknown>, requestId: string): Promise<McpToolCallResult>;
+    cancelToolCall(requestId: string): Promise<void>;
     onChanged(callback: (servers: McpServerState[]) => void): () => void;
   };
   onTabsChanged(callback: (tabs: BrowserTab[]) => void): () => void;
@@ -42,5 +43,5 @@ export const IPC = {
   tabsList: "tabs:list", tabsCreate: "tabs:create", tabsActivate: "tabs:activate", tabsClose: "tabs:close",
   tabsNavigate: "tabs:navigate", tabsBack: "tabs:back", tabsForward: "tabs:forward", tabsReload: "tabs:reload",
   tabsChanged: "tabs:changed", mcpList: "mcp:list", mcpAdd: "mcp:add", mcpRemove: "mcp:remove",
-  mcpSetEnabled: "mcp:set-enabled", mcpReconnect: "mcp:reconnect", mcpCallTool: "mcp:call-tool", mcpChanged: "mcp:changed"
+  mcpSetEnabled: "mcp:set-enabled", mcpReconnect: "mcp:reconnect", mcpCallTool: "mcp:call-tool", mcpCancelTool: "mcp:cancel-tool", mcpChanged: "mcp:changed"
 } as const;
