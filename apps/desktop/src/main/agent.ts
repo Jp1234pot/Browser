@@ -70,10 +70,15 @@ function requiresApproval(binding: ToolBinding) {
   return binding.annotations?.readOnlyHint !== true || binding.annotations?.destructiveHint === true;
 }
 function jsonOutput(value: unknown) {
+  if (value && typeof value === "object" && "dataUrl" in value) {
+    const image = value as { mimeType?: string; width?: number; height?: number };
+    return JSON.stringify({ screenshotCaptured: true, mimeType: image.mimeType, width: image.width, height: image.height, note: "Viewport screenshot attached to chat timeline." });
+  }
   const raw = typeof value === "string" ? value : JSON.stringify(value);
   return raw.length > MAX_TOOL_OUTPUT ? raw.slice(0, MAX_TOOL_OUTPUT) + "\n[Output truncated for model context]" : raw;
 }
 function eventOutput(value: unknown) {
+  if (value && typeof value === "object" && "dataUrl" in value) return JSON.stringify(value);
   const raw = typeof value === "string" ? value : JSON.stringify(value, null, 2);
   return raw.length > 12000 ? raw.slice(0, 12000) + "\n… output truncated in timeline" : raw;
 }
