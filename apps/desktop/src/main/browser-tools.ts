@@ -2,10 +2,10 @@ import type { BrowserTab } from "@browser/shared";
 import type { WebContents } from "electron";
 
 type ActivePage = { state: BrowserTab; webContents: WebContents };
-let getActivePage: () => ActivePage | undefined = () => undefined;
+let getActivePage: (tabId?: string) => ActivePage | undefined = () => undefined;
 let navigatePage: (url: string) => Promise<void> = async () => { throw new Error("Browser page host is unavailable"); };
 
-export function setBrowserToolHost(host: { getActivePage: () => ActivePage | undefined; navigate: (url: string) => Promise<void> }) {
+export function setBrowserToolHost(host: { getActivePage: (tabId?: string) => ActivePage | undefined; navigate: (url: string) => Promise<void> }) {
   getActivePage = host.getActivePage;
   navigatePage = host.navigate;
 }
@@ -25,14 +25,15 @@ export const browserTools = [
 export function getBrowserTool(name: string) {
   return browserTools.find(tool => tool.name === name);
 }
-export function browserToolDomain() {
-  const page = getActivePage();
+export function getActiveBrowserTabId() { return getActivePage()?.state.id; }
+export function browserToolDomain(tabId?: string) {
+  const page = getActivePage(tabId);
   try { return page ? new URL(page.state.url).origin : "browser: no active tab"; }
   catch { return "browser: local"; }
 }
-export async function callBrowserTool(name: string, args: Record<string, unknown>, signal: AbortSignal): Promise<unknown> {
+export async function callBrowserTool(name: string, args: Record<string, unknown>, signal: AbortSignal, tabId?: string): Promise<unknown> {
   if (signal.aborted) throw new Error("Tool call cancelled");
-  const page = getActivePage();
+  const page = getActivePage(tabId);
   if (!page || page.webContents.isDestroyed()) throw new Error("No active browser tab");
   const contents = page.webContents;
   if (name === "browser_get_active_tab") return { title: page.state.title, url: page.state.url };
