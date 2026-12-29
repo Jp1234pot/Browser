@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from "electron";
-import { AgentAPI, AgentEvent, BrowserAPI, BrowserTab, CreateTabOptions, IPC, LlmConfig, McpServerState, McpToolCallResult, TabId } from "@browser/shared";
+import { AgentAPI, AgentEvent, BrowserAPI, BrowserTab, CreateTabOptions, IPC, McpServerState, McpToolCallResult, TabId } from "@browser/shared";
 const agent: AgentAPI = {
   send: (message, sessionId) => ipcRenderer.invoke(IPC.agentSend, message, sessionId) as Promise<string>,
   cancel: sessionId => ipcRenderer.invoke(IPC.agentCancel, sessionId),
