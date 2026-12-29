@@ -219,7 +219,11 @@ export function registerMcpIpc(assertTrusted: (event: Electron.IpcMainInvokeEven
     assertTrusted(event);
     const entry = requireEntry(id);
     if (entry.state.status !== "connected" || !entry.client) throw new Error("MCP server is not connected");
-    if (!entry.state.primitives.some(item => item.kind === "tool" && item.name === name)) throw new Error("Tool not found on this server");
+    const primitive = entry.state.primitives.find(item => item.kind === "tool" && item.name === name);
+    if (!primitive) throw new Error("Tool not found on this server");
+    if (primitive.annotations?.readOnlyHint !== true || primitive.annotations?.destructiveHint === true) {
+      throw new Error("Manual testing is limited to explicitly read-only tools. Use the assistant chat to approve mutating or unannotated tools.");
+    }
     if (toolCalls.has(requestId)) throw new Error("Duplicate tool call id");
     const controller = new AbortController();
     toolCalls.set(requestId, controller);
