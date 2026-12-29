@@ -1,0 +1,24 @@
+appId: dev.browser.desktop
+productName: Browser
+directories:
+  output: release
+files:
+  - package.json
+  - apps/desktop/package.json
+  - apps/desktop/dist-electron/**/*
+  - apps/desktop/dist/renderer/**/*
+  - packages/shared/package.json
+  - packages/shared/dist/**/*
+  - node_modules/**/*
+  - "!**/*.map"
+asar: true
+npmRebuild: false
+linux:
+  target:
+    - AppImage
+win:
+  target:
+    - nsis
+mac:
+  target:
+    - dmg
