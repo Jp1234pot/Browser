@@ -173,6 +173,7 @@ export async function initializeMcpHost() {
     const entry: Entry = { config, state: state(config, config.enabled ? "disconnected" : "disabled"), generation: 0, retries: 0, closing: false };
     entries.set(config.id, entry);
   }
+  publish();
   await Promise.all([...entries.values()].filter(entry => entry.config.enabled).map(entry => connect(entry)));
 }
 export function registerMcpIpc(assertTrusted: (event: Electron.IpcMainInvokeEvent) => void, getSurfaces: () => Electron.WebContents[]) {
