@@ -79,7 +79,7 @@ async function close(entry: Entry) {
 }
 function normalize(id: string, tools: any[], resources: any[], prompts: any[]): McpPrimitive[] {
   return [
-    ...tools.map(item => ({ id: `${id}:tool:${item.name}`, serverId: id, name: item.name, kind: "tool" as const, title: item.title, description: item.description, inputSchema: item.inputSchema, outputSchema: item.outputSchema })),
+    ...tools.map(item => ({ id: `${id}:tool:${item.name}`, serverId: id, name: item.name, kind: "tool" as const, title: item.title, description: item.description, inputSchema: item.inputSchema, outputSchema: item.outputSchema, annotations: item.annotations })),
     ...resources.map(item => ({ id: `${id}:resource:${item.uri}`, serverId: id, name: item.name, kind: "resource" as const, title: item.title, description: item.description, uri: item.uri, mimeType: item.mimeType })),
     ...prompts.map(item => ({ id: `${id}:prompt:${item.name}`, serverId: id, name: item.name, kind: "prompt" as const, title: item.title, description: item.description, inputSchema: item.arguments }))
   ];
@@ -146,6 +146,17 @@ async function connect(entry: Entry, retrying = false) {
     schedule(entry);
   }
 }
+export async function callMcpTool(serverId: string, name: string, args: Record<string, unknown>, signal?: AbortSignal) {
+  const entry = requireEntry(serverId);
+  if (entry.state.status !== "connected" || !entry.client) throw new Error("MCP server is not connected");
+  if (!entry.state.primitives.some(item => item.kind === "tool" && item.name === name)) throw new Error("Tool not found on this server");
+  return entry.client.callTool({ name, arguments: args }, { signal });
+}
+export function getMcpTool(serverId: string, name: string) {
+  const entry = requireEntry(serverId);
+  return entry.state.primitives.find(item => item.kind === "tool" && item.name === name);
+}
+export function getMcpServers() { return snapshot(); }
 function requireEntry(id: string) {
   const entry = entries.get(id);
   if (!entry) throw new Error("Unknown MCP server");
