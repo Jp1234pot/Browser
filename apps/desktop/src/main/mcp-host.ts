@@ -138,6 +138,7 @@ async function connect(entry: Entry, retrying = false) {
     publish();
   } catch (error) {
     if (entry.generation !== generation) return;
+    await close(entry);
     entry.state.status = "error";
     entry.state.error = errorText(error);
     entry.state.primitives = [];
@@ -219,5 +220,7 @@ export function registerMcpIpc(assertTrusted: (event: Electron.IpcMainInvokeEven
   });
 }
 export async function shutdownMcpHost() {
+  for (const controller of toolCalls.values()) controller.abort("Browser is shutting down");
+  toolCalls.clear();
   await Promise.all([...entries.values()].map(close));
 }
