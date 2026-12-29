@@ -56,7 +56,7 @@ async function load(): Promise<McpServerConfig[]> {
   }
 }
 function resolveEnvValue(value: string, label: string) {
-  const match = /^\\$ENV:([A-Za-z_][A-Za-z0-9_]*)$/.exec(value);
+  const match = /^\$ENV:([A-Za-z_][A-Za-z0-9_]*)$/.exec(value);
   if (!match) return value;
   const resolved = process.env[match[1]];
   if (!resolved) throw new Error("Missing environment variable for " + label);
@@ -66,7 +66,7 @@ function configSecrets(config: McpServerConfig) {
   const values = [...Object.values(config.env ?? {}), ...Object.values(config.headers ?? {})];
   if (config.bearerTokenEnv && process.env[config.bearerTokenEnv]) values.push(process.env[config.bearerTokenEnv]!);
   for (const value of [...values]) {
-    const match = /^\\$ENV:([A-Za-z_][A-Za-z0-9_]*)$/.exec(value);
+    const match = /^\$ENV:([A-Za-z_][A-Za-z0-9_]*)$/.exec(value);
     if (match && process.env[match[1]]) values.push(process.env[match[1]]!);
   }
   return values;
