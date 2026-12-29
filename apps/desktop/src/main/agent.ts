@@ -193,6 +193,7 @@ async function runSession(sessionId: string, userMessage: string) {
         const started = Date.now();
         try {
           const output = await executeBinding(binding, requested.arguments, signal);
+          if (output && typeof output === "object" && "isError" in output && output.isError === true) throw new Error(jsonOutput(output));
           const serialized = jsonOutput(output);
           emit({ type: "tool-result", callId: call.id, result: eventOutput(output), durationMs: Date.now() - started });
           if (config.provider === "anthropic") session.messages.push({ role: "user", content: [{ type: "tool_result", tool_use_id: call.id, content: serialized }] });
