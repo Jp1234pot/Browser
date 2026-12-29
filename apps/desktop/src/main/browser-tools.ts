@@ -3,11 +3,9 @@ import type { WebContents } from "electron";
 
 type ActivePage = { state: BrowserTab; webContents: WebContents };
 let getActivePage: (tabId?: string) => ActivePage | undefined = () => undefined;
-let navigatePage: (url: string) => Promise<void> = async () => { throw new Error("Browser page host is unavailable"); };
 
-export function setBrowserToolHost(host: { getActivePage: (tabId?: string) => ActivePage | undefined; navigate: (url: string) => Promise<void> }) {
+export function setBrowserToolHost(host: { getActivePage: (tabId?: string) => ActivePage | undefined }) {
   getActivePage = host.getActivePage;
-  navigatePage = host.navigate;
 }
 
 const schema = (properties: Record<string, unknown>, required: string[] = []) => ({
@@ -48,7 +46,7 @@ export async function callBrowserTool(name: string, args: Record<string, unknown
   if (name === "browser_navigate") {
     const url = new URL(String(args.url || ""));
     if (!["http:", "https:"].includes(url.protocol)) throw new Error("Only HTTP and HTTPS navigation is allowed");
-    await navigatePage(url.toString());
+    await contents.loadURL(url.toString());
     return { navigated: true, url: url.toString() };
   }
   if (name === "browser_click") {
