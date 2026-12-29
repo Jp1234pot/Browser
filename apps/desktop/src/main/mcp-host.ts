@@ -1,0 +1,215 @@
+import { app, ipcMain } from "electron";
+import { randomUUID } from "node:crypto";
+import { chmod, mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { dirname, join } from "node:path";
+import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
+import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
+import { IPC, McpPrimitive, McpServerConfig, McpServerState } from "@browser/shared";
+
+type Transport = StdioClientTransport | StreamableHTTPClientTransport;
+type Entry = { config: McpServerConfig; client?: Client; transport?: Transport; state: McpServerState; generation: number; retry?: NodeJS.Timeout; retries: number; closing: boolean };
+const entries = new Map<string, Entry>();
+let configPath = "";
+let surfaces: () => Electron.WebContents[] = () => [];
+let writes = Promise.resolve();
+const CONNECT_TIMEOUT = 15000;
+const CALL_TIMEOUT = 60000;
+
+const snapshot = () => [...entries.values()].map(entry => structuredClone(entry.state));
+function publish() {
+  const states = snapshot();
+  for (const contents of surfaces()) if (!contents.isDestroyed()) contents.send(IPC.mcpChanged, states);
+}
+function errorText(error: unknown) {
+  return (error instanceof Error ? error.message : String(error)).replace(/Bearer\s+\S+/gi, "Bearer [redacted]").slice(0, 1000);
+}
+function state(config: McpServerConfig, status: McpServerState["status"]): McpServerState {
+  return { id: config.id, name: config.name, transport: config.transport, enabled: config.enabled, status, primitives: [] };
+}
+async function save() {
+  const data = JSON.stringify({ version: 1, servers: [...entries.values()].map(entry => entry.config) }, null, 2);
+  writes = writes.then(async () => {
+    await mkdir(dirname(configPath), { recursive: true });
+    const temp = configPath + ".tmp";
+    await writeFile(temp, data, { mode: 0o600 });
+    await chmod(temp, 0o600).catch(() => undefined);
+    await rename(temp, configPath);
+  });
+  await writes;
+}
+async function load(): Promise<McpServerConfig[]> {
+  try {
+    const parsed = JSON.parse(await readFile(configPath, "utf8"));
+    return Array.isArray(parsed.servers) ? parsed.servers.filter((item: any) =>
+      item && typeof item.id === "string" && typeof item.name === "string" && ["stdio", "http"].includes(item.transport)) : [];
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
+    throw error;
+  }
+}
+function makeTransport(config: McpServerConfig): Transport {
+  if (config.transport === "stdio") {
+    if (!config.command?.trim()) throw new Error("stdio command is required");
+    return new StdioClientTransport({ command: config.command, args: config.args ?? [], cwd: config.cwd || undefined, env: { ...process.env, ...(config.env ?? {}) } });
+  }
+  if (!config.url) throw new Error("HTTP URL is required");
+  const url = new URL(config.url);
+  if (url.protocol !== "https:" && !["localhost", "127.0.0.1", "::1"].includes(url.hostname)) throw new Error("Use HTTPS for remote MCP endpoints");
+  const headers = { ...(config.headers ?? {}) };
+  const token = config.bearerTokenEnv ? process.env[config.bearerTokenEnv] : undefined;
+  if (token) headers.Authorization = `Bearer ${token}`;
+  return new StreamableHTTPClientTransport(url, { requestInit: { headers } });
+}
+function timeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
+  let timer: NodeJS.Timeout;
+  return Promise.race([promise, new Promise<T>((_, reject) => { timer = setTimeout(() => reject(new Error(label + " timed out")), ms); })])
+    .finally(() => clearTimeout(timer!));
+}
+async function close(entry: Entry) {
+  entry.closing = true;
+  entry.generation++;
+  if (entry.retry) clearTimeout(entry.retry);
+  entry.retry = undefined;
+  const client = entry.client;
+  entry.client = undefined;
+  entry.transport = undefined;
+  if (client) await client.close().catch(() => undefined);
+  entry.closing = false;
+}
+function normalize(id: string, tools: any[], resources: any[], prompts: any[]): McpPrimitive[] {
+  return [
+    ...tools.map(item => ({ id: `${id}:tool:${item.name}`, serverId: id, name: item.name, kind: "tool" as const, title: item.title, description: item.description, inputSchema: item.inputSchema, outputSchema: item.outputSchema })),
+    ...resources.map(item => ({ id: `${id}:resource:${item.uri}`, serverId: id, name: item.name, kind: "resource" as const, title: item.title, description: item.description, uri: item.uri, mimeType: item.mimeType })),
+    ...prompts.map(item => ({ id: `${id}:prompt:${item.name}`, serverId: id, name: item.name, kind: "prompt" as const, title: item.title, description: item.description, inputSchema: item.arguments }))
+  ];
+}
+async function discover(client: Client, id: string) {
+  const caps = client.getServerCapabilities() ?? {};
+  const [tools, resources, prompts] = await Promise.all([
+    caps.tools ? client.listTools().then(result => result.tools) : Promise.resolve([]),
+    caps.resources ? client.listResources().then(result => result.resources) : Promise.resolve([]),
+    caps.prompts ? client.listPrompts().then(result => result.prompts) : Promise.resolve([])
+  ]);
+  return normalize(id, tools, resources, prompts);
+}
+function schedule(entry: Entry) {
+  if (!entry.config.enabled || entry.retry || entry.retries >= 5) return;
+  const delay = Math.min(30000, 1000 * 2 ** entry.retries++);
+  entry.state.status = "reconnecting";
+  publish();
+  entry.retry = setTimeout(() => { entry.retry = undefined; void connect(entry, true); }, delay);
+}
+async function connect(entry: Entry, retrying = false) {
+  if (!entry.config.enabled) return;
+  const generation = entry.generation + 1;
+  await close(entry);
+  entry.generation = generation;
+  entry.state = { ...state(entry.config, retrying ? "reconnecting" : "connecting") };
+  publish();
+  try {
+    const client = new Client({ name: "Browser", version: app.getVersion() || "0.1.0" });
+    const transport = makeTransport(entry.config);
+    entry.client = client;
+    entry.transport = transport;
+    transport.onerror = error => {
+      if (entry.generation === generation && !entry.closing) {
+        entry.state.status = "error";
+        entry.state.error = errorText(error);
+        publish();
+      }
+    };
+    transport.onclose = () => {
+      if (entry.generation === generation && !entry.closing && entry.config.enabled) {
+        entry.state.status = "error";
+        entry.state.error = "Connection closed";
+        entry.state.primitives = [];
+        publish();
+        schedule(entry);
+      }
+    };
+    await timeout(client.connect(transport), CONNECT_TIMEOUT, "MCP connect");
+    if (entry.generation !== generation) return void client.close().catch(() => undefined);
+    const primitives = await timeout(discover(client, entry.config.id), CONNECT_TIMEOUT, "MCP discovery");
+    if (entry.generation !== generation) return;
+    entry.retries = 0;
+    entry.state = { ...state(entry.config, "connected"), serverInfo: client.getServerVersion() ?? undefined, primitives };
+    publish();
+  } catch (error) {
+    if (entry.generation !== generation) return;
+    entry.state.status = "error";
+    entry.state.error = errorText(error);
+    entry.state.primitives = [];
+    publish();
+    schedule(entry);
+  }
+}
+function requireEntry(id: string) {
+  const entry = entries.get(id);
+  if (!entry) throw new Error("Unknown MCP server");
+  return entry;
+}
+export async function initializeMcpHost() {
+  configPath = join(app.getPath("userData"), "mcp-servers.json");
+  for (const config of await load()) {
+    const entry: Entry = { config, state: state(config, config.enabled ? "disconnected" : "disabled"), generation: 0, retries: 0, closing: false };
+    entries.set(config.id, entry);
+  }
+  await Promise.all([...entries.values()].filter(entry => entry.config.enabled).map(entry => connect(entry)));
+}
+export function registerMcpIpc(assertTrusted: (event: Electron.IpcMainInvokeEvent) => void, getSurfaces: () => Electron.WebContents[]) {
+  surfaces = getSurfaces;
+  ipcMain.handle(IPC.mcpList, event => { assertTrusted(event); return snapshot(); });
+  ipcMain.handle(IPC.mcpAdd, async (event, input: Omit<McpServerConfig, "id">) => {
+    assertTrusted(event);
+    const config = { ...input, id: randomUUID() } as McpServerConfig;
+    const entry: Entry = { config, state: state(config, config.enabled ? "disconnected" : "disabled"), generation: 0, retries: 0, closing: false };
+    entries.set(config.id, entry);
+    await save();
+    if (config.enabled) await connect(entry);
+    publish();
+    return snapshot();
+  });
+  ipcMain.handle(IPC.mcpRemove, async (event, id: string) => {
+    assertTrusted(event);
+    const entry = requireEntry(id);
+    await close(entry);
+    entries.delete(id);
+    await save();
+    publish();
+    return snapshot();
+  });
+  ipcMain.handle(IPC.mcpSetEnabled, async (event, id: string, enabled: boolean) => {
+    assertTrusted(event);
+    const entry = requireEntry(id);
+    entry.config.enabled = enabled;
+    entry.retries = 0;
+    if (enabled) await connect(entry);
+    else { await close(entry); entry.state = state(entry.config, "disabled"); }
+    await save();
+    publish();
+    return snapshot();
+  });
+  ipcMain.handle(IPC.mcpReconnect, async (event, id: string) => {
+    assertTrusted(event);
+    const entry = requireEntry(id);
+    entry.retries = 0;
+    await connect(entry, true);
+    return snapshot();
+  });
+  ipcMain.handle(IPC.mcpCallTool, async (event, id: string, name: string, args: Record<string, unknown>) => {
+    assertTrusted(event);
+    const entry = requireEntry(id);
+    if (entry.state.status !== "connected" || !entry.client) throw new Error("MCP server is not connected");
+    if (!entry.state.primitives.some(item => item.kind === "tool" && item.name === name)) throw new Error("Tool not found on this server");
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort("Tool call timed out"), CALL_TIMEOUT);
+    const started = Date.now();
+    try {
+      const result = await entry.client.callTool({ name, arguments: args }, { signal: controller.signal });
+      return { result, durationMs: Date.now() - started };
+    } finally { clearTimeout(timer); }
+  });
+}
+export async function shutdownMcpHost() {
+  await Promise.all([...entries.values()].map(close));
+}
