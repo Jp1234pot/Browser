@@ -23,12 +23,13 @@ function publish() {
   const states = snapshot();
   for (const contents of surfaces()) if (!contents.isDestroyed()) contents.send(IPC.mcpChanged, states);
 }
-function errorText(error: unknown) {
-  return (error instanceof Error ? error.message : String(error))
+function errorText(error: unknown, secrets: string[] = []) {
+  let message = (error instanceof Error ? error.message : String(error))
     .replace(/Bearer\s+\S+/gi, "Bearer [redacted]")
     .replace(/(x-api-key\s*[:=]\s*)[^\s,;]+/gi, "$1[redacted]")
-    .replace(/sk-[A-Za-z0-9_-]{12,}/g, "[redacted]")
-    .slice(0, 1000);
+    .replace(/sk-[A-Za-z0-9_-]{12,}/g, "[redacted]");
+  for (const secret of secrets) if (secret.length >= 8) message = message.split(secret).join("[redacted]");
+  return message.slice(0, 1000);
 }
 function state(config: McpServerConfig, status: McpServerState["status"]): McpServerState {
   return { id: config.id, name: config.name, transport: config.transport, enabled: config.enabled, status, primitives: [] };
