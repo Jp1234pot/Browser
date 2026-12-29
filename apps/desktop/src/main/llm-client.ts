@@ -71,11 +71,12 @@ async function openAiTurn(config: LlmConfig, messages: any[], tools: ModelTool[]
 }
 
 async function anthropicTurn(config: LlmConfig, messages: any[], tools: ModelTool[], signal: AbortSignal, onToken: (text: string) => void): Promise<ModelTurn> {
+  const system = messages.find(message => message.role === "system")?.content;
   const response = await fetch(endpoint(config.baseUrl, "/v1/messages"), {
     method: "POST", signal,
     headers: { "Content-Type": "application/json", "x-api-key": config.apiKey, "anthropic-version": "2023-06-01" },
     body: JSON.stringify({
-      model: config.model, max_tokens: 4096, stream: true, messages,
+      model: config.model, max_tokens: 4096, stream: true, messages, ...(system ? { system } : {}),
       tools: tools.map(tool => ({ name: tool.name, description: tool.description, input_schema: tool.input_schema }))
     })
   });
