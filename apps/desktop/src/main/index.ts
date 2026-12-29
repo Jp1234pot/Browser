@@ -9,7 +9,7 @@ import { setBrowserToolHost } from "./browser-tools";
 const CHROME_HEIGHT = 112;
 const SIDEBAR_WIDTH = 360;
 const DEFAULT_URL = "https://www.google.com";
-const tabs = new Map<TabId, { state: BrowserTab; view: WebContentsView }>();
+const tabs = new Map<TabId, { state: BrowserTab; view: WebContentsView; session: Electron.Session }>();
 const trustedShellIds = new Set<number>();
 
 let window: BaseWindow;
@@ -39,7 +39,7 @@ function snapshot(): BrowserTab[] {
 
 function layout(): void {
   if (!window || window.isDestroyed()) return;
-  const { width, height } = window.getBounds();
+  const { width, height } = window.getContentBounds();
   chrome.setBounds({ x: 0, y: 0, width, height: CHROME_HEIGHT });
   sidebar.setBounds({ x: Math.max(0, width - SIDEBAR_WIDTH), y: CHROME_HEIGHT, width: Math.min(SIDEBAR_WIDTH, width), height: Math.max(0, height - CHROME_HEIGHT) });
   for (const [id, item] of tabs) {
@@ -98,7 +98,7 @@ async function createTab(options: CreateTabOptions = {}): Promise<BrowserTab> {
     canGoForward: false,
     active: false
   };
-  tabs.set(id, { state, view });
+  tabs.set(id, { state, view, session: ses });
   window.contentView.addChildView(view);
   safeWebContents(view);
   view.webContents.on("page-title-updated", (_event, title) => {
@@ -157,6 +157,7 @@ function registerIpc(): void {
     requireTab(id);
     activeTabId = id;
     publishTabs();
+    requireTab(id).view.webContents.focus();
   });
   ipcMain.handle(IPC.tabsClose, (event, id: TabId) => {
     assertTrustedShell(event);
@@ -164,6 +165,7 @@ function registerIpc(): void {
     window.contentView.removeChildView(tab.view);
     tab.view.webContents.close();
     tabs.delete(id);
+    void Promise.all([tab.session.clearStorageData(), tab.session.clearCache()]).catch(() => undefined);
     if (activeTabId === id) activeTabId = tabs.keys().next().value ?? null;
     if (!activeTabId) void createTab();
     publishTabs();
