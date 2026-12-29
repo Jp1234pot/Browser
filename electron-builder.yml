@@ -9,7 +9,6 @@ files:
   - apps/desktop/dist/renderer/**/*
   - packages/shared/package.json
   - packages/shared/dist/**/*
-  - node_modules/**/*
   - "!**/*.map"
 asar: true
 npmRebuild: false
