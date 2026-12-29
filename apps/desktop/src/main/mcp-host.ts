@@ -168,9 +168,12 @@ async function connect(entry: Entry, retrying = false) {
 }
 export async function callMcpTool(serverId: string, name: string, args: Record<string, unknown>, signal?: AbortSignal) {
   const entry = requireEntry(serverId);
+  if (JSON.stringify(args ?? {}).length > 64000) throw new Error("MCP tool arguments exceed the 64 KB limit");
   if (entry.state.status !== "connected" || !entry.client) throw new Error("MCP server is not connected");
   if (!entry.state.primitives.some(item => item.kind === "tool" && item.name === name)) throw new Error("Tool not found on this server");
-  return entry.client.callTool({ name, arguments: args }, { signal });
+  const result = await entry.client.callTool({ name, arguments: args }, { signal });
+  if (JSON.stringify(result).length > 1000000) throw new Error("MCP tool result exceeds the 1 MB limit");
+  return result;
 }
 export function getMcpTool(serverId: string, name: string) {
   const entry = requireEntry(serverId);
