@@ -216,9 +216,8 @@ async function createWindow(): Promise<void> {
   ]);
   await createTab({ url: DEFAULT_URL });
   setBrowserToolHost({
-    getActivePage: () => {
-      if (!activeTabId) return undefined;
-      const active = tabs.get(activeTabId);
+    getActivePage: (tabId?: string) => {
+      const active = tabs.get(tabId ?? activeTabId ?? "");
       return active ? { state: active.state, webContents: active.view.webContents } : undefined;
     },
     navigate: url => {
