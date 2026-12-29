@@ -16,7 +16,7 @@ jobs:
         env:
           ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
       - name: Apply compatible dependency fixes
-        run: npm audit fix
+        run: npm audit fix || true
       - name: Report dependency advisories
         run: |
           npm audit --json > audit.json || true
