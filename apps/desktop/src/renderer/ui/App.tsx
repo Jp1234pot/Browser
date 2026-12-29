@@ -43,3 +43,8 @@ function ChromeSurface() {
 function SidebarSurface() {
   return <Assistant />;
 }
+
+export default function App() {
+  const surface = new URLSearchParams(window.location.search).get("surface");
+  return surface === "chrome" ? <ChromeSurface /> : <SidebarSurface />;
+}
