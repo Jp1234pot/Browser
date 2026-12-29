@@ -12,7 +12,8 @@ const agent: AgentAPI = {
     return () => ipcRenderer.removeListener(IPC.agentEvent, listener);
   }
 };
-const api: BrowserAPI = {\n  agent,
+const api: BrowserAPI = {
+  agent,
   tabs: {
     list: () => ipcRenderer.invoke(IPC.tabsList) as Promise<BrowserTab[]>,
     create: (options?: CreateTabOptions) => ipcRenderer.invoke(IPC.tabsCreate, options) as Promise<BrowserTab>,
