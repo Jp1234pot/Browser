@@ -82,12 +82,12 @@ function jsonOutput(value: unknown) {
     const image = value as { mimeType?: string; width?: number; height?: number };
     return JSON.stringify({ screenshotCaptured: true, mimeType: image.mimeType, width: image.width, height: image.height, note: "Viewport screenshot attached to chat timeline." });
   }
-  const raw = typeof value === "string" ? value : JSON.stringify(value);
+  const raw = typeof value === "string" ? value : JSON.stringify(value) ?? String(value);
   return raw.length > MAX_TOOL_OUTPUT ? raw.slice(0, MAX_TOOL_OUTPUT) + "\n[Output truncated for model context]" : raw;
 }
 function eventOutput(value: unknown) {
   if (value && typeof value === "object" && "dataUrl" in value) return JSON.stringify(value);
-  const raw = typeof value === "string" ? value : JSON.stringify(value, null, 2);
+  const raw = typeof value === "string" ? value : JSON.stringify(value, null, 2) ?? String(value);
   return raw.length > 12000 ? raw.slice(0, 12000) + "\n… output truncated in timeline" : raw;
 }
 async function waitForApproval(sessionId: string, binding: ToolBinding, call: AgentToolCall, signal: AbortSignal): Promise<"once" | "allow" | "deny"> {
