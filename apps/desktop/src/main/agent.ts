@@ -200,10 +200,10 @@ async function runSession(sessionId: string, userMessage: string) {
       name: binding.modelName, description: binding.description,
       input_schema: binding.schema
     }));
+    let streamedChars = 0;
     for (let turn = 0; turn < MAX_TURNS; turn++) {
       if (signal.aborted) throw new Error("Request cancelled");
       emit({ type: "status", message: turn === 0 ? "Thinking…" : "Continuing with tool results…" });
-      let streamedChars = 0;
       const result = await llm.streamTurn(modelMessages(config.provider, session.messages), modelTools, signal, token => {
         streamedChars += token.length;
         if (streamedChars > MAX_ASSISTANT_CHARS) throw new Error("Assistant response exceeded the 32,000 character limit");
