@@ -122,15 +122,18 @@ async function close(entry: Entry) {
   const pid = childPids.get(entry.config.id) ?? (entry.transport instanceof StdioClientTransport ? entry.transport.pid ?? undefined : undefined);
   entry.client = undefined;
   entry.transport = undefined;
-  if (client) await timeout(client.close(), 4000, "MCP shutdown").catch(() => undefined);
-  if (pid) {
-    try { process.kill(pid, 0); process.kill(pid, "SIGTERM"); } catch { childPids.delete(entry.config.id); }
+  let graceful = false;
+  if (client) {
+    try { await timeout(client.close(), 4000, "MCP shutdown"); graceful = true; } catch { /* force-stop below */ }
+  }
+  if (pid && !graceful) {
+    try { process.kill(pid, "SIGTERM"); } catch { childPids.delete(entry.config.id); }
     if (childPids.has(entry.config.id)) {
       await new Promise(resolve => setTimeout(resolve, 750));
-      try { process.kill(pid, 0); process.kill(pid, "SIGKILL"); } catch {}
+      try { process.kill(pid, "SIGKILL"); } catch {}
       childPids.delete(entry.config.id);
     }
-  }
+  } else if (pid) childPids.delete(entry.config.id);
   entry.closing = false;
 }
 function shortText(value: unknown, max = 500): string | undefined {
