@@ -82,7 +82,7 @@ async function close(entry: Entry) {
   if (entry.retry) clearTimeout(entry.retry);
   entry.retry = undefined;
   const client = entry.client;
-  const pid = childPids.get(entry.config.id);
+  const pid = childPids.get(entry.config.id) ?? (entry.transport instanceof StdioClientTransport ? entry.transport.pid ?? undefined : undefined);
   entry.client = undefined;
   entry.transport = undefined;
   if (client) await timeout(client.close(), 4000, "MCP shutdown").catch(() => undefined);
