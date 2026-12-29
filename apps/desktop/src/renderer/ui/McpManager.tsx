@@ -56,14 +56,14 @@ export default function McpManager() {
         <input required value={form.command} onChange={e => setForm({ ...form, command: e.target.value })} placeholder="Command, e.g. npx" className="field" />
         <input value={form.args} onChange={e => setForm({ ...form, args: e.target.value })} placeholder="Arguments (space separated)" className="field" />
         <input value={form.cwd} onChange={e => setForm({ ...form, cwd: e.target.value })} placeholder="Working directory (optional)" className="field" />
-        <textarea value={form.env} onChange={e => setForm({ ...form, env: e.target.value })} placeholder='Environment JSON, e.g. {"MODE":"local"}' className="field min-h-16" />
+        <textarea value={form.env} onChange={e => setForm({ ...form, env: e.target.value })} placeholder='Environment JSON, e.g. {"MODE":"local","API_TOKEN":"$ENV:MY_TOKEN"}' className="field min-h-16" />
       </> : <>
         <input required type="url" value={form.url} onChange={e => setForm({ ...form, url: e.target.value })} placeholder="https://host.example/mcp" className="field" />
         <input value={form.bearerTokenEnv} onChange={e => setForm({ ...form, bearerTokenEnv: e.target.value })} placeholder="Bearer token env variable" className="field" />
-        <textarea value={form.headers} onChange={e => setForm({ ...form, headers: e.target.value })} placeholder='Additional headers JSON, e.g. {"X-API-Key":"..."}' className="field min-h-16" />
+        <textarea value={form.headers} onChange={e => setForm({ ...form, headers: e.target.value })} placeholder='Additional headers JSON, e.g. {"X-API-Key":"$ENV:MY_MCP_KEY"}' className="field min-h-16" />
       </>}
       <button disabled={busy} className="w-full rounded-lg bg-indigo-500 px-3 py-2 text-sm disabled:opacity-50">Add server</button>
-      <p className="text-[11px] leading-4 text-slate-500">stdio launches a local process with your user permissions. Add only servers you trust. Use environment variables for secrets.</p>
+      <p className="text-[11px] leading-4 text-slate-500">stdio launches a local process with your user permissions. Add only servers you trust. Use $ENV:NAME references for secret values. Raw secrets in sensitive fields are rejected.</p>
     </form>
     {error && <p className="whitespace-pre-wrap break-words rounded-lg bg-red-950/50 p-2 text-xs text-red-300">{error}</p>}
     <div className="space-y-2">
