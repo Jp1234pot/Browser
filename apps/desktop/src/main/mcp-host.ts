@@ -9,6 +9,7 @@ import { IPC, McpPrimitive, McpServerConfig, McpServerState } from "@browser/sha
 type Transport = StdioClientTransport | StreamableHTTPClientTransport;
 type Entry = { config: McpServerConfig; client?: Client; transport?: Transport; state: McpServerState; generation: number; retry?: NodeJS.Timeout; retries: number; closing: boolean };
 const entries = new Map<string, Entry>();
+const toolCalls = new Map<string, AbortController>();
 let configPath = "";
 let surfaces: () => Electron.WebContents[] = () => [];
 let writes = Promise.resolve();
@@ -197,18 +198,24 @@ export function registerMcpIpc(assertTrusted: (event: Electron.IpcMainInvokeEven
     await connect(entry, true);
     return snapshot();
   });
-  ipcMain.handle(IPC.mcpCallTool, async (event, id: string, name: string, args: Record<string, unknown>) => {
+  ipcMain.handle(IPC.mcpCallTool, async (event, id: string, name: string, args: Record<string, unknown>, requestId: string) => {
     assertTrusted(event);
     const entry = requireEntry(id);
     if (entry.state.status !== "connected" || !entry.client) throw new Error("MCP server is not connected");
     if (!entry.state.primitives.some(item => item.kind === "tool" && item.name === name)) throw new Error("Tool not found on this server");
+    if (toolCalls.has(requestId)) throw new Error("Duplicate tool call id");
     const controller = new AbortController();
+    toolCalls.set(requestId, controller);
     const timer = setTimeout(() => controller.abort("Tool call timed out"), CALL_TIMEOUT);
     const started = Date.now();
     try {
       const result = await entry.client.callTool({ name, arguments: args }, { signal: controller.signal });
       return { result, durationMs: Date.now() - started };
-    } finally { clearTimeout(timer); }
+    } finally { clearTimeout(timer); toolCalls.delete(requestId); }
+  });
+  ipcMain.handle(IPC.mcpCancelTool, (event, requestId: string) => {
+    assertTrusted(event);
+    toolCalls.get(requestId)?.abort("Cancelled by user");
   });
 }
 export async function shutdownMcpHost() {
