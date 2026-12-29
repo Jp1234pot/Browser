@@ -219,10 +219,6 @@ async function createWindow(): Promise<void> {
     getActivePage: (tabId?: string) => {
       const active = tabs.get(tabId ?? activeTabId ?? "");
       return active ? { state: active.state, webContents: active.view.webContents } : undefined;
-    },
-    navigate: url => {
-      if (!activeTabId) throw new Error("No active tab");
-      return requireTab(activeTabId).view.webContents.loadURL(url);
     }
   });
   window.on("resize", layout);
