@@ -1,0 +1,232 @@
+import { app, BaseWindow, WebContentsView, ipcMain, session } from "electron";
+import { randomUUID } from "node:crypto";
+import { join } from "node:path";
+import { BrowserTab, CreateTabOptions, IPC, TabId } from "@browser/shared";
+
+const CHROME_HEIGHT = 112;
+const SIDEBAR_WIDTH = 360;
+const DEFAULT_URL = "https://www.google.com";
+const tabs = new Map<TabId, { state: BrowserTab; view: WebContentsView }>();
+const trustedShellIds = new Set<number>();
+
+let window: BaseWindow;
+let chrome: WebContentsView;
+let sidebar: WebContentsView;
+let activeTabId: TabId | null = null;
+
+function normalizeInput(input: string): string {
+  const value = input.trim();
+  if (!value) return DEFAULT_URL;
+  try {
+    const url = new URL(value);
+    if (url.protocol === "http:" || url.protocol === "https:") return url.toString();
+  } catch {
+    if (/^[\w-]+(\.[\w-]+)+(\/.*)?$/.test(value)) return `https://${value}`;
+  }
+  return `https://www.google.com/search?q=${encodeURIComponent(value)}`;
+}
+
+function assertTrustedShell(event: Electron.IpcMainInvokeEvent): void {
+  if (!trustedShellIds.has(event.sender.id)) throw new Error("IPC sender is not a trusted application surface");
+}
+
+function snapshot(): BrowserTab[] {
+  return [...tabs.values()].map(({ state }) => ({ ...state, active: state.id === activeTabId }));
+}
+
+function layout(): void {
+  if (!window || window.isDestroyed()) return;
+  const { width, height } = window.getBounds();
+  chrome.setBounds({ x: 0, y: 0, width, height: CHROME_HEIGHT });
+  sidebar.setBounds({ x: Math.max(0, width - SIDEBAR_WIDTH), y: CHROME_HEIGHT, width: Math.min(SIDEBAR_WIDTH, width), height: Math.max(0, height - CHROME_HEIGHT) });
+  for (const [id, item] of tabs) {
+    item.view.setBounds(id === activeTabId
+      ? { x: 0, y: CHROME_HEIGHT, width: Math.max(0, width - Math.min(SIDEBAR_WIDTH, width)), height: Math.max(0, height - CHROME_HEIGHT) }
+      : { x: 0, y: CHROME_HEIGHT, width: 0, height: 0 });
+  }
+}
+
+function raiseApplicationSurfaces(): void {
+  window.contentView.removeChildView(chrome);
+  window.contentView.removeChildView(sidebar);
+  window.contentView.addChildView(chrome);
+  window.contentView.addChildView(sidebar);
+}
+
+function publishTabs(): void {
+  const state = snapshot();
+  if (!chrome.webContents.isDestroyed()) chrome.webContents.send(IPC.tabsChanged, state);
+  if (!sidebar.webContents.isDestroyed()) sidebar.webContents.send(IPC.tabsChanged, state);
+  layout();
+}
+
+function safeWebContents(view: WebContentsView): void {
+  view.webContents.setWindowOpenHandler(({ url }) => {
+    void createTab({ url, active: true });
+    return { action: "deny" };
+  });
+  view.webContents.on("will-navigate", (event, url) => {
+    if (!/^https?:\/\//i.test(url)) event.preventDefault();
+  });
+  view.webContents.on("will-redirect", (event, url) => {
+    if (!/^https?:\/\//i.test(url)) event.preventDefault();
+  });
+}
+
+async function createTab(options: CreateTabOptions = {}): Promise<BrowserTab> {
+  const id = randomUUID();
+  const ses = session.fromPartition(`persist:browser-tab-${id}`);
+  const view = new WebContentsView({
+    webPreferences: {
+      session: ses,
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+      webSecurity: true,
+      allowRunningInsecureContent: false
+    }
+  });
+  const state: BrowserTab = {
+    id,
+    title: "New tab",
+    url: options.url ? normalizeInput(options.url) : "about:blank",
+    loading: Boolean(options.url),
+    canGoBack: false,
+    canGoForward: false,
+    active: false
+  };
+  tabs.set(id, { state, view });
+  window.contentView.addChildView(view);
+  safeWebContents(view);
+  view.webContents.on("page-title-updated", (_event, title) => {
+    state.title = title;
+    publishTabs();
+  });
+  view.webContents.on("did-start-loading", () => {
+    state.loading = true;
+    state.error = undefined;
+    publishTabs();
+  });
+  view.webContents.on("did-stop-loading", () => {
+    state.loading = false;
+    state.url = view.webContents.getURL();
+    state.canGoBack = view.webContents.navigationHistory.canGoBack();
+    state.canGoForward = view.webContents.navigationHistory.canGoForward();
+    publishTabs();
+  });
+  view.webContents.on("did-navigate", (_event, url) => {
+    state.url = url;
+    state.canGoBack = view.webContents.navigationHistory.canGoBack();
+    state.canGoForward = view.webContents.navigationHistory.canGoForward();
+    publishTabs();
+  });
+  view.webContents.on("did-fail-load", (_event, code, description, _url, isMainFrame) => {
+    if (isMainFrame && code !== -3) {
+      state.loading = false;
+      state.error = description;
+      publishTabs();
+    }
+  });
+  if (options.active !== false || !activeTabId) activeTabId = id;
+  raiseApplicationSurfaces();
+  if (options.url) await view.webContents.loadURL(state.url);
+  publishTabs();
+  return { ...state, active: id === activeTabId };
+}
+
+function requireTab(id: TabId) {
+  const tab = tabs.get(id);
+  if (!tab) throw new Error(`Unknown tab: ${id}`);
+  return tab;
+}
+
+function registerIpc(): void {
+  ipcMain.handle(IPC.tabsList, event => {
+    assertTrustedShell(event);
+    return snapshot();
+  });
+  ipcMain.handle(IPC.tabsCreate, (event, options?: CreateTabOptions) => {
+    assertTrustedShell(event);
+    return createTab(options);
+  });
+  ipcMain.handle(IPC.tabsActivate, (event, id: TabId) => {
+    assertTrustedShell(event);
+    requireTab(id);
+    activeTabId = id;
+    publishTabs();
+  });
+  ipcMain.handle(IPC.tabsClose, (event, id: TabId) => {
+    assertTrustedShell(event);
+    const tab = requireTab(id);
+    window.contentView.removeChildView(tab.view);
+    tab.view.webContents.close();
+    tabs.delete(id);
+    if (activeTabId === id) activeTabId = tabs.keys().next().value ?? null;
+    if (!activeTabId) void createTab();
+    publishTabs();
+  });
+  ipcMain.handle(IPC.tabsNavigate, async (event, id: TabId, input: string) => {
+    assertTrustedShell(event);
+    const tab = requireTab(id);
+    const url = normalizeInput(input);
+    await tab.view.webContents.loadURL(url);
+    return { tabId: id, url };
+  });
+  ipcMain.handle(IPC.tabsBack, (event, id: TabId) => {
+    assertTrustedShell(event);
+    const contents = requireTab(id).view.webContents;
+    if (contents.navigationHistory.canGoBack()) contents.navigationHistory.goBack();
+  });
+  ipcMain.handle(IPC.tabsForward, (event, id: TabId) => {
+    assertTrustedShell(event);
+    const contents = requireTab(id).view.webContents;
+    if (contents.navigationHistory.canGoForward()) contents.navigationHistory.goForward();
+  });
+  ipcMain.handle(IPC.tabsReload, (event, id: TabId) => {
+    assertTrustedShell(event);
+    requireTab(id).view.webContents.reload();
+  });
+}
+
+async function createWindow(): Promise<void> {
+  window = new BaseWindow({ width: 1440, height: 920, minWidth: 900, minHeight: 620, title: "Browser" });
+  const preload = join(__dirname, "../preload/index.js");
+  const shellPreferences = { preload, contextIsolation: true, nodeIntegration: false, sandbox: true };
+  chrome = new WebContentsView({ webPreferences: shellPreferences });
+  sidebar = new WebContentsView({ webPreferences: shellPreferences });
+  trustedShellIds.add(chrome.webContents.id);
+  trustedShellIds.add(sidebar.webContents.id);
+  window.contentView.addChildView(chrome);
+  window.contentView.addChildView(sidebar);
+  layout();
+  const devUrl = process.env.VITE_DEV_SERVER_URL;
+  const loadSurface = (surface: string) => devUrl
+    ? chrome.webContents.loadURL(`${devUrl}?surface=${surface}`)
+    : chrome.webContents.loadFile(join(__dirname, "../../dist/renderer/index.html"), { query: { surface } });
+  await Promise.all([
+    loadSurface("chrome"),
+    devUrl
+      ? sidebar.webContents.loadURL(`${devUrl}?surface=sidebar`)
+      : sidebar.webContents.loadFile(join(__dirname, "../../dist/renderer/index.html"), { query: { surface: "sidebar" } })
+  ]);
+  await createTab({ url: DEFAULT_URL });
+  window.on("resize", layout);
+  window.on("closed", () => {
+    trustedShellIds.clear();
+    for (const { view } of tabs.values()) view.webContents.close();
+    chrome.webContents.close();
+    sidebar.webContents.close();
+  });
+}
+
+app.whenReady().then(() => {
+  registerIpc();
+  void createWindow();
+  app.on("activate", () => {
+    if (BaseWindow.getAllWindows().length === 0) void createWindow();
+  });
+});
+
+app.on("window-all-closed", () => {
+  if (process.platform !== "darwin") app.quit();
+});
