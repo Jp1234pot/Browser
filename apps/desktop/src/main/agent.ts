@@ -105,6 +105,7 @@ async function waitForApproval(sessionId: string, binding: ToolBinding, call: Ag
     const abort = () => finish("deny");
     approvals.set(approvalId, { sessionId, resolve: finish });
     signal.addEventListener("abort", abort, { once: true });
+    if (signal.aborted) abort();
   });
 }
 function modelMessages(_provider: LlmConfig["provider"], messages: any[]) { return messages; }
@@ -118,6 +119,7 @@ async function executeBinding(binding: ToolBinding, args: Record<string, unknown
     rejectStopped(new Error(reason));
   };
   parentSignal.addEventListener("abort", abort, { once: true });
+  if (parentSignal.aborted) abort();
   const timer = setTimeout(() => {
     controller.abort("Tool call timed out");
     rejectStopped(new Error("Tool call timed out"));
