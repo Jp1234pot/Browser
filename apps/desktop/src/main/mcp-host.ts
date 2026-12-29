@@ -116,6 +116,7 @@ async function connect(entry: Entry, retrying = false) {
         entry.state.status = "error";
         entry.state.error = errorText(error);
         publish();
+        schedule(entry);
       }
     };
     transport.onclose = () => {
