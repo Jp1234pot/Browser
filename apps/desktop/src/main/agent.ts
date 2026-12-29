@@ -113,21 +113,23 @@ function modelMessages(provider: LlmConfig["provider"], messages: any[]) {
 }
 async function executeBinding(binding: ToolBinding, args: Record<string, unknown>, parentSignal: AbortSignal) {
   const controller = new AbortController();
-  const abort = () => controller.abort(parentSignal.reason ?? "Cancelled");
+  let rejectStopped: (error: Error) => void = () => undefined;
+  const stopped = new Promise<never>((_, reject) => { rejectStopped = reject; });
+  const abort = () => {
+    const reason = String(parentSignal.reason ?? "Cancelled");
+    controller.abort(reason);
+    rejectStopped(new Error(reason));
+  };
   parentSignal.addEventListener("abort", abort, { once: true });
-  const timer = setTimeout(() => controller.abort("Tool call timed out"), 60000);
-  const timeout = new Promise<never>((_, reject) => {
-    const handle = setTimeout(() => reject(new Error("Tool call timed out")), 60000);
-    controller.signal.addEventListener("abort", () => {
-      if (controller.signal.reason === "Tool call timed out") reject(new Error("Tool call timed out"));
-      clearTimeout(handle);
-    }, { once: true });
-  });
+  const timer = setTimeout(() => {
+    controller.abort("Tool call timed out");
+    rejectStopped(new Error("Tool call timed out"));
+  }, 60000);
   try {
     const call = binding.serverId
       ? callMcpTool(binding.serverId, binding.name, args, controller.signal)
       : callBrowserTool(binding.name, args, controller.signal);
-    return await Promise.race([call, timeout]);
+    return await Promise.race([call, stopped]);
   } finally {
     clearTimeout(timer);
     parentSignal.removeEventListener("abort", abort);
