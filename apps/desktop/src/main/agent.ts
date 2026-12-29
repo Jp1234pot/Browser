@@ -23,18 +23,25 @@ function emit(event: AgentEvent) {
 function safeError(error: unknown) {
   return (error instanceof Error ? error.message : String(error)).replace(/Bearer\s+\S+/gi, "Bearer [redacted]").slice(0, 1500);
 }
+async function ensureSafeStorage() {
+  if (!await safeStorage.isAsyncEncryptionAvailable()) throw new Error("OS credential encryption is unavailable");
+  if (process.platform === "linux" && safeStorage.getSelectedStorageBackend() === "basic_text") {
+    throw new Error("No OS secret store is available. Configure a system keyring before saving an API key.");
+  }
+}
 async function readConfig(): Promise<LlmConfig | null> {
   try {
-    if (!safeStorage.isEncryptionAvailable()) throw new Error("OS credential encryption is unavailable");
+    await ensureSafeStorage();
     const encrypted = await readFile(CONFIG_FILE());
-    return JSON.parse(safeStorage.decryptString(encrypted)) as LlmConfig;
+    const decrypted = await safeStorage.decryptStringAsync(encrypted);
+    return JSON.parse(decrypted.result) as LlmConfig;
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
     throw error;
   }
 }
 async function writeConfig(config: LlmConfig) {
-  if (!safeStorage.isEncryptionAvailable()) throw new Error("OS credential encryption is unavailable on this device");
+  await ensureSafeStorage();
   const previous = config.apiKey.trim() ? null : await readConfig();
   const complete = { ...config, apiKey: config.apiKey.trim() || previous?.apiKey || "" };
   if (!complete.apiKey || !complete.model.trim() || !complete.baseUrl.trim()) throw new Error("Provider, model, endpoint and API key are required");
@@ -43,7 +50,7 @@ async function writeConfig(config: LlmConfig) {
   const path = CONFIG_FILE();
   await mkdir(app.getPath("userData"), { recursive: true });
   const temp = path + ".tmp";
-  await writeFile(temp, safeStorage.encryptString(JSON.stringify(complete)), { mode: 0o600 });
+  await writeFile(temp, await safeStorage.encryptStringAsync(JSON.stringify(complete)), { mode: 0o600 });
   await chmod(temp, 0o600).catch(() => undefined);
   await rename(temp, path);
 }
