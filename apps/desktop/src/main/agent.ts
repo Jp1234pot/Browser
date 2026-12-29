@@ -29,11 +29,22 @@ async function ensureSafeStorage() {
     throw new Error("No OS secret store is available. Configure a system keyring before saving an API key.");
   }
 }
+async function ensureSafeStorage() {
+  if (!await safeStorage.isAsyncEncryptionAvailable()) throw new Error("OS credential encryption is unavailable");
+  if (process.platform === "linux" && safeStorage.getSelectedStorageBackend() === "basic_text") {
+    throw new Error("No OS secret store is available. Configure a system keyring before saving an API key.");
+  }
+}
 async function readConfig(): Promise<LlmConfig | null> {
   try {
     await ensureSafeStorage();
     const encrypted = await readFile(CONFIG_FILE());
     const decrypted = await safeStorage.decryptStringAsync(encrypted);
+    if (decrypted.shouldReEncrypt) {
+      const temp = CONFIG_FILE() + ".tmp";
+      await writeFile(temp, await safeStorage.encryptStringAsync(decrypted.result), { mode: 0o600 });
+      await rename(temp, CONFIG_FILE());
+    }
     return JSON.parse(decrypted.result) as LlmConfig;
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
@@ -156,9 +167,7 @@ async function runSession(sessionId: string, userMessage: string) {
     for (let turn = 0; turn < MAX_TURNS; turn++) {
       if (signal.aborted) throw new Error("Request cancelled");
       emit({ type: "status", message: turn === 0 ? "Thinking…" : "Continuing with tool results…" });
-      let streamed = "";
       const result = await llm.streamTurn(modelMessages(config.provider, session.messages), modelTools, signal, token => {
-        streamed += token;
         emit({ type: "token", text: token });
       });
       session.messages.push(result.assistantMessage);
