@@ -1,6 +1,5 @@
 import { contextBridge, ipcRenderer } from "electron";
-import { BrowserAPI, BrowserTab, CreateTabOptions, IPC, TabId } from "@browser/shared";
-
+import { BrowserAPI, BrowserTab, CreateTabOptions, IPC, McpServerConfig, McpServerState, McpToolCallResult, TabId } from "@browser/shared";
 const api: BrowserAPI = {
   tabs: {
     list: () => ipcRenderer.invoke(IPC.tabsList) as Promise<BrowserTab[]>,
@@ -12,11 +11,23 @@ const api: BrowserAPI = {
     forward: (id: TabId) => ipcRenderer.invoke(IPC.tabsForward, id),
     reload: (id: TabId) => ipcRenderer.invoke(IPC.tabsReload, id)
   },
+  mcp: {
+    list: () => ipcRenderer.invoke(IPC.mcpList) as Promise<McpServerState[]>,
+    add: config => ipcRenderer.invoke(IPC.mcpAdd, config) as Promise<McpServerState[]>,
+    remove: id => ipcRenderer.invoke(IPC.mcpRemove, id) as Promise<McpServerState[]>,
+    setEnabled: (id, enabled) => ipcRenderer.invoke(IPC.mcpSetEnabled, id, enabled) as Promise<McpServerState[]>,
+    reconnect: id => ipcRenderer.invoke(IPC.mcpReconnect, id) as Promise<McpServerState[]>,
+    callTool: (id, name, args) => ipcRenderer.invoke(IPC.mcpCallTool, id, name, args) as Promise<McpToolCallResult>,
+    onChanged(callback) {
+      const listener = (_event: Electron.IpcRendererEvent, servers: McpServerState[]) => callback(servers);
+      ipcRenderer.on(IPC.mcpChanged, listener);
+      return () => ipcRenderer.removeListener(IPC.mcpChanged, listener);
+    }
+  },
   onTabsChanged(callback) {
     const listener = (_event: Electron.IpcRendererEvent, tabs: BrowserTab[]) => callback(tabs);
     ipcRenderer.on(IPC.tabsChanged, listener);
     return () => ipcRenderer.removeListener(IPC.tabsChanged, listener);
   }
 };
-
 contextBridge.exposeInMainWorld("browser", api);
