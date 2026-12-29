@@ -1,9 +1,9 @@
 import { app, ipcMain, safeStorage } from "electron";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { chmod, mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { AgentEvent, AgentToolCall, LlmConfig } from "@browser/shared";
-import { callMcpTool, getMcpServers, getMcpTool, getMcpToolDomain } from "./mcp-host";
+import { callMcpTool, getMcpServers, getMcpToolDomain } from "./mcp-host";
 import { browserTools, browserToolDomain, callBrowserTool, getBrowserTool } from "./browser-tools";
 import { streamModelTurn, type ModelTool } from "./llm-client";
 
@@ -62,7 +62,8 @@ function toolBindings(): ToolBinding[] {
   for (const server of getMcpServers()) {
     if (!server.enabled || server.status !== "connected") continue;
     for (const primitive of server.primitives.filter(item => item.kind === "tool")) {
-      const modelName = `mcp_${server.id.replace(/-/g, "").slice(0, 12)}_${primitive.name}`.replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 64);
+      const suffix = createHash("sha1").update(primitive.name).digest("hex").slice(0, 10);
+      const modelName = `mcp_${server.id.replace(/-/g, "").slice(0, 12)}_${suffix}`;
       bindings.push({
         modelName, serverId: server.id, name: primitive.name, domain: getMcpToolDomain(server.id),
         annotations: primitive.annotations, schema: primitive.inputSchema ?? { type: "object", properties: {} },
@@ -109,6 +110,28 @@ async function waitForApproval(sessionId: string, binding: ToolBinding, call: Ag
 function modelMessages(provider: LlmConfig["provider"], messages: any[]) {
   if (provider === "anthropic") return messages.filter(message => message.role !== "system");
   return messages;
+}
+async function executeBinding(binding: ToolBinding, args: Record<string, unknown>, parentSignal: AbortSignal) {
+  const controller = new AbortController();
+  const abort = () => controller.abort(parentSignal.reason ?? "Cancelled");
+  parentSignal.addEventListener("abort", abort, { once: true });
+  const timer = setTimeout(() => controller.abort("Tool call timed out"), 60000);
+  const timeout = new Promise<never>((_, reject) => {
+    const handle = setTimeout(() => reject(new Error("Tool call timed out")), 60000);
+    controller.signal.addEventListener("abort", () => {
+      if (controller.signal.reason === "Tool call timed out") reject(new Error("Tool call timed out"));
+      clearTimeout(handle);
+    }, { once: true });
+  });
+  try {
+    const call = binding.serverId
+      ? callMcpTool(binding.serverId, binding.name, args, controller.signal)
+      : callBrowserTool(binding.name, args, controller.signal);
+    return await Promise.race([call, timeout]);
+  } finally {
+    clearTimeout(timer);
+    parentSignal.removeEventListener("abort", abort);
+  }
 }
 async function runSession(sessionId: string, userMessage: string) {
   const session = sessions.get(sessionId);
@@ -169,9 +192,7 @@ async function runSession(sessionId: string, userMessage: string) {
         }
         const started = Date.now();
         try {
-          const output = binding.serverId
-            ? await callMcpTool(binding.serverId, binding.name, requested.arguments, signal)
-            : await callBrowserTool(binding.name, requested.arguments, signal);
+          const output = await executeBinding(binding, requested.arguments, signal);
           const serialized = jsonOutput(output);
           emit({ type: "tool-result", callId: call.id, result: eventOutput(output), durationMs: Date.now() - started });
           if (config.provider === "anthropic") session.messages.push({ role: "user", content: [{ type: "tool_result", tool_use_id: call.id, content: serialized }] });
