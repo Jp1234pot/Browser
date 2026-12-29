@@ -127,7 +127,7 @@ async function executeBinding(binding: ToolBinding, args: Record<string, unknown
   try {
     const call = binding.serverId
       ? callMcpTool(binding.serverId, binding.name, args, controller.signal)
-      : callBrowserTool(binding.name, args, controller.signal, binding.targetTabId);
+      : callBrowserTool(binding.name, args, controller.signal, binding.targetTabId, binding.domain);
     return await Promise.race([call, stopped]);
   } finally {
     clearTimeout(timer);
