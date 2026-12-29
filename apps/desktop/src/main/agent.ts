@@ -4,10 +4,10 @@ import { chmod, mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { AgentEvent, AgentToolCall, LlmConfig } from "@browser/shared";
 import { callMcpTool, getMcpServers, getMcpToolDomain } from "./mcp-host";
-import { browserTools, browserToolDomain, callBrowserTool, getBrowserTool } from "./browser-tools";
+import { browserTools, browserToolDomain, callBrowserTool, getActiveBrowserTabId } from "./browser-tools";
 import { createLlmClient, type ModelTool } from "./llm-client";
 
-type ToolBinding = { modelName: string; serverId?: string; name: string; domain: string; annotations?: { readOnlyHint?: boolean; destructiveHint?: boolean }; schema: Record<string, unknown>; description?: string };
+type ToolBinding = { modelName: string; serverId?: string; name: string; domain: string; targetTabId?: string; annotations?: { readOnlyHint?: boolean; destructiveHint?: boolean }; schema: Record<string, unknown>; description?: string };
 type Session = { messages: any[]; allowed: Set<string>; controller?: AbortController };
 type PendingApproval = { sessionId: string; resolve: (decision: "once" | "allow" | "deny") => void };
 const sessions = new Map<string, Session>();
@@ -56,7 +56,7 @@ async function writeConfig(config: LlmConfig) {
 }
 function toolBindings(): ToolBinding[] {
   const bindings: ToolBinding[] = browserTools.map(tool => ({
-    modelName: tool.name, name: tool.name, domain: browserToolDomain(),
+    modelName: tool.name, name: tool.name, domain: browserToolDomain(), targetTabId: getActiveBrowserTabId(),
     annotations: tool.annotations, schema: tool.input_schema, description: tool.description
   }));
   for (const server of getMcpServers()) {
@@ -125,7 +125,7 @@ async function executeBinding(binding: ToolBinding, args: Record<string, unknown
   try {
     const call = binding.serverId
       ? callMcpTool(binding.serverId, binding.name, args, controller.signal)
-      : callBrowserTool(binding.name, args, controller.signal);
+      : callBrowserTool(binding.name, args, controller.signal, binding.targetTabId);
     return await Promise.race([call, stopped]);
   } finally {
     clearTimeout(timer);
@@ -175,7 +175,10 @@ async function runSession(sessionId: string, userMessage: string) {
           } else session.messages.push({ role: "tool", tool_call_id: requested.id, content: error });
           continue;
         }
-        if (!binding.serverId) binding.domain = browserToolDomain();
+        if (!binding.serverId) {
+          binding.targetTabId = getActiveBrowserTabId();
+          binding.domain = browserToolDomain(binding.targetTabId);
+        }
         const call: AgentToolCall = { id: requested.id, name: binding.name, serverId: binding.serverId, arguments: requested.arguments };
         emit({ type: "tool-start", call, domain: binding.domain });
         const scope = scopeKey(binding);
