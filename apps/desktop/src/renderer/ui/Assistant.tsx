@@ -29,7 +29,7 @@ function ToolCard({ item, onApprove }: { item: TimelineItem; onApprove: (item: T
       <p className="text-amber-200">{item.text}</p>
       <div className="flex flex-wrap gap-2">
         <button onClick={() => onApprove(item, "once")} className="rounded-lg bg-indigo-500 px-3 py-2">Approve once</button>
-        <button onClick={() => onApprove(item, "allow")} className="rounded-lg border border-emerald-700 px-3 py-2 text-emerald-300">Allow this tool on domain</button>
+        <button onClick={() => onApprove(item, "allow")} className="rounded-lg border border-emerald-700 px-3 py-2 text-emerald-300">Allow this exact call this session</button>
         <button onClick={() => onApprove(item, "deny")} className="rounded-lg border border-red-900 px-3 py-2 text-red-300">Deny</button>
       </div>
     </div>}
