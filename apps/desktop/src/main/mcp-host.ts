@@ -78,9 +78,18 @@ async function close(entry: Entry) {
   if (entry.retry) clearTimeout(entry.retry);
   entry.retry = undefined;
   const client = entry.client;
+  const pid = childPids.get(entry.config.id);
   entry.client = undefined;
   entry.transport = undefined;
-  if (client) await client.close().catch(() => undefined);
+  if (client) await Promise.race([client.close().catch(() => undefined), new Promise(resolve => setTimeout(resolve, 4000))]);
+  if (pid) {
+    try { process.kill(pid, 0); process.kill(pid, "SIGTERM"); } catch { childPids.delete(entry.config.id); }
+    if (childPids.has(entry.config.id)) {
+      await new Promise(resolve => setTimeout(resolve, 750));
+      try { process.kill(pid, 0); process.kill(pid, "SIGKILL"); } catch {}
+      childPids.delete(entry.config.id);
+    }
+  }
   entry.closing = false;
 }
 function normalize(id: string, tools: any[], resources: any[], prompts: any[]): McpPrimitive[] {
