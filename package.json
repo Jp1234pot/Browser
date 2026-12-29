@@ -10,7 +10,7 @@
     "dev": "npm run build --workspace @browser/shared && npm run dev --workspace @browser/desktop",
     "build": "npm run build --workspace @browser/shared && npm run build --workspace @browser/desktop",
     "typecheck": "npm run typecheck --workspace @browser/shared && npm run typecheck --workspace @browser/desktop",
-    "package": "npm run build && electron-builder --config electron-builder.yml"
+    "package": "npm run build && electron-builder --config electron-builder.yml --publish never"
   },
   "devDependencies": {
     "typescript": "^5.8.3",
