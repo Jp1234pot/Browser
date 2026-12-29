@@ -161,7 +161,7 @@ async function connect(entry: Entry, retrying = false) {
     if (entry.generation !== generation) return;
     await close(entry);
     entry.state.status = "error";
-    entry.state.error = errorText(error);
+    entry.state.error = errorText(error, [...Object.values(entry.config.env ?? {}), ...Object.values(entry.config.headers ?? {}), entry.config.bearerTokenEnv ? process.env[entry.config.bearerTokenEnv] ?? "" : ""]);
     entry.state.primitives = [];
     publish();
     schedule(entry);
