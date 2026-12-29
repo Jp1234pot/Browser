@@ -106,7 +106,7 @@ function toolBindings(): ToolBinding[] {
 }
 function scopeKey(binding: ToolBinding, args: Record<string, unknown>) { const digest = createHash("sha256").update(JSON.stringify(args)).digest("hex").slice(0, 20); return binding.domain + "|" + (binding.serverId ?? "browser") + ":" + binding.name + ":" + (binding.targetTabId ?? "") + ":" + digest; }
 function requiresApproval(binding: ToolBinding) {
-  return binding.annotations?.readOnlyHint !== true || binding.annotations?.destructiveHint === true;
+  return Boolean(binding.serverId) || binding.annotations?.readOnlyHint !== true || binding.annotations?.destructiveHint === true;
 }
 function jsonOutput(value: unknown) {
   if (value && typeof value === "object" && "dataUrl" in value) {
@@ -262,8 +262,8 @@ async function runSession(sessionId: string, userMessage: string) {
         } catch (error) {
           const message = safeError(error, config.apiKey);
           emit({ type: "tool-result", callId: call.id, result: message, durationMs: Date.now() - started, error: message });
-          if (config.provider === "anthropic") session.messages.push({ role: "user", content: [{ type: "tool_result", tool_use_id: call.id, content: message, is_error: true }] });
-          else session.messages.push({ role: "tool", tool_call_id: call.id, content: message });
+          if (config.provider === "anthropic") session.messages.push({ role: "user", content: [{ type: "tool_result", tool_use_id: call.id, content: untrustedToolData(binding, message), is_error: true }] });
+          else session.messages.push({ role: "tool", tool_call_id: call.id, content: untrustedToolData(binding, message) });
         }
       }
     }
