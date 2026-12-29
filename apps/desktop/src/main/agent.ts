@@ -43,6 +43,7 @@ async function readConfig(): Promise<LlmConfig | null> {
     if (decrypted.shouldReEncrypt) {
       const temp = CONFIG_FILE() + ".tmp";
       await writeFile(temp, await safeStorage.encryptStringAsync(decrypted.result), { mode: 0o600 });
+      await chmod(temp, 0o600).catch(() => undefined);
       await rename(temp, CONFIG_FILE());
     }
     return JSON.parse(decrypted.result) as LlmConfig;
@@ -55,6 +56,7 @@ async function writeConfig(config: LlmConfig) {
   await ensureSafeStorage();
   const previous = config.apiKey.trim() ? null : await readConfig();
   const complete = { ...config, apiKey: config.apiKey.trim() || previous?.apiKey || "" };
+  if (!["openai-compatible", "anthropic"].includes(complete.provider)) throw new Error("Unsupported LLM provider");
   if (!complete.apiKey || !complete.model.trim() || !complete.baseUrl.trim()) throw new Error("Provider, model, endpoint and API key are required");
   const endpoint = new URL(config.baseUrl);
   if (endpoint.protocol !== "https:" && !["localhost", "127.0.0.1", "::1"].includes(endpoint.hostname)) throw new Error("Provider endpoint must use HTTPS");
