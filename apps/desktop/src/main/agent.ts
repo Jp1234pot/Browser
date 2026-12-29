@@ -35,13 +35,15 @@ async function readConfig(): Promise<LlmConfig | null> {
 }
 async function writeConfig(config: LlmConfig) {
   if (!safeStorage.isEncryptionAvailable()) throw new Error("OS credential encryption is unavailable on this device");
-  if (!config.apiKey.trim() || !config.model.trim() || !config.baseUrl.trim()) throw new Error("Provider, model, endpoint and API key are required");
+  const previous = config.apiKey.trim() ? null : await readConfig();
+  const complete = { ...config, apiKey: config.apiKey.trim() || previous?.apiKey || "" };
+  if (!complete.apiKey || !complete.model.trim() || !complete.baseUrl.trim()) throw new Error("Provider, model, endpoint and API key are required");
   const endpoint = new URL(config.baseUrl);
   if (endpoint.protocol !== "https:" && !["localhost", "127.0.0.1", "::1"].includes(endpoint.hostname)) throw new Error("Provider endpoint must use HTTPS");
   const path = CONFIG_FILE();
   await mkdir(app.getPath("userData"), { recursive: true });
   const temp = path + ".tmp";
-  await writeFile(temp, safeStorage.encryptString(JSON.stringify(config)), { mode: 0o600 });
+  await writeFile(temp, safeStorage.encryptString(JSON.stringify(complete)), { mode: 0o600 });
   await chmod(temp, 0o600).catch(() => undefined);
   await rename(temp, path);
 }
