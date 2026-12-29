@@ -23,21 +23,27 @@ async function streamEvents(response: Response, onData: (event: any) => void, si
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
   let buffer = "";
+  const consume = (block: string) => {
+    const data = block.split(/\r?\n/).filter(line => line.startsWith("data:")).map(line => line.slice(5).trim()).join("\n");
+    if (!data || data === "[DONE]") return;
+    let parsed: any;
+    try { parsed = JSON.parse(data); } catch { return; }
+    if (parsed.type === "error" || parsed.error) throw new Error(parsed.error?.message ?? parsed.message ?? "Provider stream failed");
+    onData(parsed);
+  };
   while (true) {
     if (signal.aborted) throw new Error("Request cancelled");
     const { done, value } = await reader.read();
     buffer += decoder.decode(value, { stream: !done });
     const blocks = buffer.split(/\r?\n\r?\n/);
     buffer = blocks.pop() ?? "";
-    for (const block of blocks) {
-      const data = block.split(/\r?\n/).filter(line => line.startsWith("data:")).map(line => line.slice(5).trim()).join("\n");
-      if (!data || data === "[DONE]") continue;
-      try { onData(JSON.parse(data)); } catch { /* Ignore non-JSON SSE frames. */ }
+    for (const block of blocks) consume(block);
+    if (done) {
+      if (buffer.trim()) consume(buffer);
+      break;
     }
-    if (done) break;
   }
 }
-
 async function openAiTurn(config: LlmConfig, messages: any[], tools: ModelTool[], signal: AbortSignal, onToken: (text: string) => void): Promise<ModelTurn> {
   const response = await fetch(endpoint(config.baseUrl, "/chat/completions"), {
     method: "POST", signal,
