@@ -223,14 +223,20 @@ async function createWindow(): Promise<void> {
 
 app.whenReady().then(async () => {
   registerIpc();
+  await createWindow();
   await initializeMcpHost();
-  void createWindow();
   app.on("activate", () => {
     if (BaseWindow.getAllWindows().length === 0) void createWindow();
   });
 });
 
-app.on("before-quit", () => { void shutdownMcpHost(); });
+let shuttingDown = false;
+app.on("before-quit", event => {
+  if (shuttingDown) return;
+  event.preventDefault();
+  shuttingDown = true;
+  void shutdownMcpHost().finally(() => app.quit());
+});
 
 app.on("window-all-closed", () => {
   if (process.platform !== "darwin") app.quit();
