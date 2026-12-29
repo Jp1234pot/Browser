@@ -316,6 +316,8 @@ export function registerMcpIpc(assertTrusted: (event: Electron.IpcMainInvokeEven
       const result = await entry.client.callTool({ name, arguments: args }, { signal: controller.signal });
       if (JSON.stringify(result).length > 1000000) throw new Error("MCP tool result exceeds the 1 MB IPC limit");
       return { result: redactMcpValue(result, entry.config), durationMs: Date.now() - started };
+    } catch (error) {
+      throw new Error(errorText(error, configSecrets(entry.config)));
     } finally { clearTimeout(timer); toolCalls.delete(requestId); }
   });
   ipcMain.handle(IPC.mcpCancelTool, (event, requestId: string) => {
