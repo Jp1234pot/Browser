@@ -11,7 +11,10 @@ type Entry = { config: McpServerConfig; client?: Client; transport?: Transport; 
 const entries = new Map<string, Entry>();
 const toolCalls = new Map<string, AbortController>();
 const childPids = new Map<string, number>();
-process.on("exit", () => { for (const pid of childPids.values()) { try { process.kill(pid, "SIGKILL"); } catch {} } });
+process.on("exit", () => {
+  const pids = new Set([...childPids.values(), ...[...entries.values()].map(entry => entry.transport instanceof StdioClientTransport ? entry.transport.pid : null).filter((pid): pid is number => typeof pid === "number")]);
+  for (const pid of pids) { try { process.kill(pid, "SIGKILL"); } catch {} }
+});
 let configPath = "";
 let surfaces: () => Electron.WebContents[] = () => [];
 let writes = Promise.resolve();
