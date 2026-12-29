@@ -129,11 +129,19 @@ async function close(entry: Entry) {
   }
   entry.closing = false;
 }
+function shortText(value: unknown, max = 500): string | undefined {
+  return typeof value === "string" ? value.slice(0, max) : undefined;
+}
+function boundedSchema(value: unknown) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
+  try { return JSON.stringify(value).length <= 2048 ? value as Record<string, unknown> : { type: "object", properties: {} }; }
+  catch { return { type: "object", properties: {} }; }
+}
 function normalize(id: string, tools: any[], resources: any[], prompts: any[]): McpPrimitive[] {
   return [
-    ...tools.map(item => ({ id: `${id}:tool:${item.name}`, serverId: id, name: item.name, kind: "tool" as const, title: item.title, description: item.description, inputSchema: item.inputSchema, outputSchema: item.outputSchema, annotations: item.annotations })),
-    ...resources.map(item => ({ id: `${id}:resource:${item.uri}`, serverId: id, name: item.name, kind: "resource" as const, title: item.title, description: item.description, uri: item.uri, mimeType: item.mimeType })),
-    ...prompts.map(item => ({ id: `${id}:prompt:${item.name}`, serverId: id, name: item.name, kind: "prompt" as const, title: item.title, description: item.description, inputSchema: item.arguments }))
+    ...tools.slice(0, 25).map(item => ({ id: id + ":tool:" + String(item.name).slice(0, 100), serverId: id, name: String(item.name).slice(0, 100), kind: "tool" as const, title: shortText(item.title), description: shortText(item.description), inputSchema: boundedSchema(item.inputSchema), annotations: item.annotations })),
+    ...resources.slice(0, 25).map(item => ({ id: id + ":resource:" + String(item.uri).slice(0, 200), serverId: id, name: shortText(item.name, 100) ?? "resource", kind: "resource" as const, title: shortText(item.title), description: shortText(item.description), uri: shortText(item.uri, 200), mimeType: shortText(item.mimeType, 100) })),
+    ...prompts.slice(0, 25).map(item => ({ id: id + ":prompt:" + String(item.name).slice(0, 100), serverId: id, name: String(item.name).slice(0, 100), kind: "prompt" as const, title: shortText(item.title), description: shortText(item.description), inputSchema: boundedSchema(item.arguments) }))
   ];
 }
 async function discover(client: Client, id: string) {
@@ -242,7 +250,9 @@ export function registerMcpIpc(assertTrusted: (event: Electron.IpcMainInvokeEven
   ipcMain.handle(IPC.mcpAdd, async (event, input: Omit<McpServerConfig, "id">) => {
     assertTrusted(event);
     if (!input || typeof input !== "object" || JSON.stringify(input).length > 64000) throw new Error("Invalid or oversized MCP configuration");
+    if (entries.size >= 20) throw new Error("The maximum of 20 MCP servers has been reached");
     const config = { ...input, id: randomUUID() } as McpServerConfig;
+    if (typeof config.name !== "string" || !config.name.trim() || config.name.length > 120) throw new Error("MCP server names must be 1 to 120 characters");
     if (config.transport === "stdio") {
       for (const [key, value] of Object.entries(config.env ?? {})) if (/(TOKEN|KEY|SECRET|PASSWORD|CREDENTIAL|AUTH)/i.test(key) && !value.startsWith("$ENV:")) throw new Error("Use an $ENV:NAME reference for secret variable " + key);
     } else {
