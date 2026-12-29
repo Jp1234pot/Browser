@@ -10,7 +10,9 @@ function endpoint(baseUrl: string, suffix: string) {
     throw new Error("LLM endpoint must use HTTPS (localhost is allowed for development)");
   }
   const root = url.toString().replace(/\/$/, "");
-  return root.endsWith(suffix) ? root : root + suffix;
+  if (root.endsWith(suffix)) return root;
+  const path = suffix.startsWith("/v1/") && root.endsWith("/v1") ? suffix.slice(3) : suffix;
+  return root + path;
 }
 async function streamEvents(response: Response, onData: (event: any) => void, signal: AbortSignal) {
   if (!response.ok) {
@@ -76,7 +78,7 @@ async function anthropicTurn(config: LlmConfig, messages: any[], tools: ModelToo
     method: "POST", signal,
     headers: { "Content-Type": "application/json", "x-api-key": config.apiKey, "anthropic-version": "2023-06-01" },
     body: JSON.stringify({
-      model: config.model, max_tokens: 4096, stream: true, messages, ...(system ? { system } : {}),
+      model: config.model, max_tokens: 4096, stream: true, messages: messages.filter(message => message.role !== "system"), ...(system ? { system } : {}),
       tools: tools.map(tool => ({ name: tool.name, description: tool.description, input_schema: tool.input_schema }))
     })
   });
