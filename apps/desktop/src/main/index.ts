@@ -2,6 +2,7 @@ import { app, BaseWindow, WebContentsView, ipcMain, session } from "electron";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { BrowserTab, CreateTabOptions, IPC, TabId } from "@browser/shared";
+import { initializeMcpHost, registerMcpIpc, shutdownMcpHost } from "./mcp-host";
 
 const CHROME_HEIGHT = 112;
 const SIDEBAR_WIDTH = 360;
@@ -186,6 +187,7 @@ function registerIpc(): void {
     assertTrustedShell(event);
     requireTab(id).view.webContents.reload();
   });
+  registerMcpIpc(assertTrustedShell, () => [chrome.webContents, sidebar.webContents]);
 }
 
 async function createWindow(): Promise<void> {
@@ -219,13 +221,16 @@ async function createWindow(): Promise<void> {
   });
 }
 
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
   registerIpc();
+  await initializeMcpHost();
   void createWindow();
   app.on("activate", () => {
     if (BaseWindow.getAllWindows().length === 0) void createWindow();
   });
 });
+
+app.on("before-quit", () => { void shutdownMcpHost(); });
 
 app.on("window-all-closed", () => {
   if (process.platform !== "darwin") app.quit();
