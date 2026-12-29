@@ -1,6 +1,18 @@
 import { contextBridge, ipcRenderer } from "electron";
-import { BrowserAPI, BrowserTab, CreateTabOptions, IPC, McpServerConfig, McpServerState, McpToolCallResult, TabId } from "@browser/shared";
-const api: BrowserAPI = {
+import { AgentAPI, AgentEvent, BrowserAPI, BrowserTab, CreateTabOptions, IPC, LlmConfig, McpServerState, McpToolCallResult, TabId } from "@browser/shared";
+const agent: AgentAPI = {
+  send: (message, sessionId) => ipcRenderer.invoke(IPC.agentSend, message, sessionId) as Promise<string>,
+  cancel: sessionId => ipcRenderer.invoke(IPC.agentCancel, sessionId),
+  approve: (approvalId, decision) => ipcRenderer.invoke(IPC.agentApprove, approvalId, decision),
+  getConfig: () => ipcRenderer.invoke(IPC.agentGetConfig),
+  saveConfig: config => ipcRenderer.invoke(IPC.agentSaveConfig, config),
+  onEvent(callback) {
+    const listener = (_event: Electron.IpcRendererEvent, value: AgentEvent) => callback(value);
+    ipcRenderer.on(IPC.agentEvent, listener);
+    return () => ipcRenderer.removeListener(IPC.agentEvent, listener);
+  }
+};
+const api: BrowserAPI = {\n  agent,
   tabs: {
     list: () => ipcRenderer.invoke(IPC.tabsList) as Promise<BrowserTab[]>,
     create: (options?: CreateTabOptions) => ipcRenderer.invoke(IPC.tabsCreate, options) as Promise<BrowserTab>,
