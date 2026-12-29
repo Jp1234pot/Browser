@@ -107,10 +107,7 @@ async function waitForApproval(sessionId: string, binding: ToolBinding, call: Ag
     signal.addEventListener("abort", abort, { once: true });
   });
 }
-function modelMessages(provider: LlmConfig["provider"], messages: any[]) {
-  if (provider === "anthropic") return messages.filter(message => message.role !== "system");
-  return messages;
-}
+function modelMessages(_provider: LlmConfig["provider"], messages: any[]) { return messages; }
 async function executeBinding(binding: ToolBinding, args: Record<string, unknown>, parentSignal: AbortSignal) {
   const controller = new AbortController();
   let rejectStopped: (error: Error) => void = () => undefined;
