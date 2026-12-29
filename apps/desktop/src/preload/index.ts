@@ -17,7 +17,8 @@ const api: BrowserAPI = {
     remove: id => ipcRenderer.invoke(IPC.mcpRemove, id) as Promise<McpServerState[]>,
     setEnabled: (id, enabled) => ipcRenderer.invoke(IPC.mcpSetEnabled, id, enabled) as Promise<McpServerState[]>,
     reconnect: id => ipcRenderer.invoke(IPC.mcpReconnect, id) as Promise<McpServerState[]>,
-    callTool: (id, name, args) => ipcRenderer.invoke(IPC.mcpCallTool, id, name, args) as Promise<McpToolCallResult>,
+    callTool: (id, name, args, requestId) => ipcRenderer.invoke(IPC.mcpCallTool, id, name, args, requestId) as Promise<McpToolCallResult>,
+    cancelToolCall: requestId => ipcRenderer.invoke(IPC.mcpCancelTool, requestId),
     onChanged(callback) {
       const listener = (_event: Electron.IpcRendererEvent, servers: McpServerState[]) => callback(servers);
       ipcRenderer.on(IPC.mcpChanged, listener);
