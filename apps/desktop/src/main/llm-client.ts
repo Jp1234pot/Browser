@@ -46,7 +46,7 @@ async function streamEvents(response: Response, onData: (event: any) => void, si
 }
 async function openAiTurn(config: LlmConfig, messages: any[], tools: ModelTool[], signal: AbortSignal, onToken: (text: string) => void): Promise<ModelTurn> {
   const response = await fetch(endpoint(config.baseUrl, "/chat/completions"), {
-    method: "POST", signal, redirect: "error",
+    method: "POST", signal, redirect: "error", redirect: "error",
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${config.apiKey}` },
     body: JSON.stringify({
       model: config.model, messages, stream: true,
