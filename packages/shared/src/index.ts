@@ -13,6 +13,7 @@ export interface McpPrimitive {
   id: string; serverId: string; name: string; title?: string; description?: string;
   kind: "tool" | "resource" | "prompt"; inputSchema?: Record<string, unknown>;
   outputSchema?: Record<string, unknown>; uri?: string; mimeType?: string;
+  annotations?: { readOnlyHint?: boolean; destructiveHint?: boolean; idempotentHint?: boolean; openWorldHint?: boolean };
 }
 export interface McpServerState {
   id: string; name: string; transport: McpTransportKind; enabled: boolean;
@@ -20,6 +21,26 @@ export interface McpServerState {
   primitives: McpPrimitive[];
 }
 export interface McpToolCallResult { result: unknown; durationMs: number; }
+export type LlmProvider = "openai-compatible" | "anthropic";
+export interface LlmConfig { provider: LlmProvider; baseUrl: string; model: string; apiKey: string; }
+export interface AgentToolCall { id: string; name: string; serverId?: string; arguments: Record<string, unknown>; }
+export type AgentEvent =
+  | { type: "session"; sessionId: string }
+  | { type: "token"; text: string }
+  | { type: "status"; message: string }
+  | { type: "tool-start"; call: AgentToolCall; domain: string }
+  | { type: "approval"; approvalId: string; call: AgentToolCall; domain: string; reason: string }
+  | { type: "tool-result"; callId: string; result: unknown; durationMs: number; error?: string }
+  | { type: "done" }
+  | { type: "error"; message: string };
+export interface AgentAPI {
+  send(message: string, sessionId?: string): Promise<string>;
+  cancel(sessionId: string): Promise<void>;
+  approve(approvalId: string, decision: "once" | "allow" | "deny"): Promise<void>;
+  getConfig(): Promise<(Omit<LlmConfig, "apiKey"> & { configured: boolean }) | null>;
+  saveConfig(config: LlmConfig): Promise<void>;
+  onEvent(callback: (event: AgentEvent) => void): () => void;
+}
 export interface BrowserAPI {
   tabs: {
     list(): Promise<BrowserTab[]>; create(options?: CreateTabOptions): Promise<BrowserTab>;
@@ -27,6 +48,7 @@ export interface BrowserAPI {
     navigate(tabId: TabId, input: string): Promise<NavigationResult>;
     back(tabId: TabId): Promise<void>; forward(tabId: TabId): Promise<void>; reload(tabId: TabId): Promise<void>;
   };
+  agent: AgentAPI;
   mcp: {
     list(): Promise<McpServerState[]>;
     add(config: Omit<McpServerConfig, "id">): Promise<McpServerState[]>;
@@ -43,5 +65,5 @@ export const IPC = {
   tabsList: "tabs:list", tabsCreate: "tabs:create", tabsActivate: "tabs:activate", tabsClose: "tabs:close",
   tabsNavigate: "tabs:navigate", tabsBack: "tabs:back", tabsForward: "tabs:forward", tabsReload: "tabs:reload",
   tabsChanged: "tabs:changed", mcpList: "mcp:list", mcpAdd: "mcp:add", mcpRemove: "mcp:remove",
-  mcpSetEnabled: "mcp:set-enabled", mcpReconnect: "mcp:reconnect", mcpCallTool: "mcp:call-tool", mcpCancelTool: "mcp:cancel-tool", mcpChanged: "mcp:changed"
+  mcpSetEnabled: "mcp:set-enabled", mcpReconnect: "mcp:reconnect", mcpCallTool: "mcp:call-tool", mcpCancelTool: "mcp:cancel-tool", agentSend: "agent:send", agentCancel: "agent:cancel", agentApprove: "agent:approve", agentGetConfig: "agent:get-config", agentSaveConfig: "agent:save-config", agentEvent: "agent:event", mcpChanged: "mcp:changed"
 } as const;
