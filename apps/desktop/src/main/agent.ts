@@ -24,8 +24,11 @@ const MAX_HISTORY_MESSAGES = 60;
 function emit(event: AgentEvent) {
   for (const contents of surfaces()) if (!contents.isDestroyed()) contents.send("agent:event", event);
 }
-function safeError(error: unknown) {
-  return (error instanceof Error ? error.message : String(error)).replace(/Bearer\s+\S+/gi, "Bearer [redacted]").slice(0, 1500);
+function safeError(error: unknown, secret = "") {
+  let message = error instanceof Error ? error.message : String(error);
+  message = message.replace(/Bearer\s+\S+/gi, "Bearer [redacted]").replace(/(x-api-key\s*[:=]\s*)[^\s,;]+/gi, "$1[redacted]").replace(/sk-[A-Za-z0-9_-]{12,}/g, "[redacted]");
+  if (secret.length >= 8) message = message.split(secret).join("[redacted]");
+  return message.slice(0, 1500);
 }
 async function ensureSafeStorage() {
   if (!await safeStorage.isAsyncEncryptionAvailable()) throw new Error("OS credential encryption is unavailable");
