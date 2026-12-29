@@ -93,6 +93,7 @@ function makeTransport(config: McpServerConfig): Transport {
   }
   if (!config.url) throw new Error("HTTP URL is required");
   const url = new URL(config.url);
+  if (url.username || url.password || url.search || url.hash) throw new Error("MCP URLs must not embed credentials, query parameters or fragments; use environment-backed headers");
   if (url.protocol !== "https:" && !["localhost", "127.0.0.1", "::1"].includes(url.hostname)) throw new Error("Use HTTPS for remote MCP endpoints");
   const headers: Record<string, string> = {};
   for (const [key, value] of Object.entries(config.headers ?? {})) {
