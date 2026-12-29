@@ -140,6 +140,7 @@ async function runSession(sessionId: string, userMessage: string) {
           } else session.messages.push({ role: "tool", tool_call_id: requested.id, content: error });
           continue;
         }
+        if (!binding.serverId) binding.domain = browserToolDomain();
         const call: AgentToolCall = { id: requested.id, name: binding.name, serverId: binding.serverId, arguments: requested.arguments };
         emit({ type: "tool-start", call, domain: binding.domain });
         const scope = scopeKey(binding);
