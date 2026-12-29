@@ -11,6 +11,7 @@ export default function McpManager() {
   const [result, setResult] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [activeRequest, setActiveRequest] = useState("");
   const current = servers.find(server => server.id === selected) ?? servers[0];
   const tools = useMemo(() => current?.primitives.filter(item => item.kind === "tool") ?? [], [current]);
   useEffect(() => {
@@ -37,10 +38,11 @@ export default function McpManager() {
   async function test(event: FormEvent) {
     event.preventDefault();
     if (!current) return;
-    setBusy(true); setError(""); setResult("");
-    try { setResult(JSON.stringify(await window.browser.mcp.callTool(current.id, toolName, JSON.parse(args)), null, 2)); }
+    const requestId = crypto.randomUUID();
+    setActiveRequest(requestId); setBusy(true); setError(""); setResult("");
+    try { setResult(JSON.stringify(await window.browser.mcp.callTool(current.id, toolName, JSON.parse(args), requestId), null, 2)); }
     catch (reason) { setError(String(reason)); }
-    finally { setBusy(false); }
+    finally { setBusy(false); setActiveRequest(""); }
   }
   return <section className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto">
     <div className="flex items-center justify-between"><h2 className="text-sm font-semibold">MCP MANAGER</h2><span className="text-xs text-slate-400">{servers.length} servers</span></div>
@@ -86,7 +88,7 @@ export default function McpManager() {
         <h4 className="text-xs font-semibold">Manual tool test</h4>
         <select value={toolName} onChange={e => setToolName(e.target.value)} className="field">{tools.map(tool => <option key={tool.id} value={tool.name}>{tool.name}</option>)}</select>
         <textarea value={args} onChange={e => setArgs(e.target.value)} className="field min-h-24 font-mono" spellCheck={false} />
-        <button disabled={busy || current.status !== "connected"} className="w-full rounded-lg bg-slate-700 px-3 py-2 text-xs disabled:opacity-50">Run tool</button>
+        <div className="flex gap-2"><button disabled={busy || current.status !== "connected"} className="flex-1 rounded-lg bg-slate-700 px-3 py-2 text-xs disabled:opacity-50">Run tool</button>{activeRequest && <button type="button" onClick={() => void window.browser.mcp.cancelToolCall(activeRequest)} className="rounded-lg bg-red-900/70 px-3 py-2 text-xs">Cancel</button>}</div>
         {result && <pre className="max-h-64 overflow-auto whitespace-pre-wrap break-all rounded-lg bg-black/30 p-2 text-[10px]">{result}</pre>}
       </form>}
     </div>}
