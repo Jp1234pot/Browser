@@ -248,7 +248,7 @@ async function runSession(sessionId: string, userMessage: string) {
           if (config.provider === "anthropic") session.messages.push({ role: "user", content: [{ type: "tool_result", tool_use_id: call.id, content: serialized }] });
           else session.messages.push({ role: "tool", tool_call_id: call.id, content: serialized });
         } catch (error) {
-          const message = safeError(error);
+          const message = safeError(error, config.apiKey);
           emit({ type: "tool-result", callId: call.id, result: message, durationMs: Date.now() - started, error: message });
           if (config.provider === "anthropic") session.messages.push({ role: "user", content: [{ type: "tool_result", tool_use_id: call.id, content: message, is_error: true }] });
           else session.messages.push({ role: "tool", tool_call_id: call.id, content: message });
