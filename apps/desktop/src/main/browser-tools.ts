@@ -1,0 +1,63 @@
+import type { BrowserTab } from "@browser/shared";
+import type { WebContents } from "electron";
+
+type ActivePage = { state: BrowserTab; webContents: WebContents };
+let getActivePage: () => ActivePage | undefined = () => undefined;
+let navigatePage: (url: string) => Promise<void> = async () => { throw new Error("Browser page host is unavailable"); };
+
+export function setBrowserToolHost(host: { getActivePage: () => ActivePage | undefined; navigate: (url: string) => Promise<void> }) {
+  getActivePage = host.getActivePage;
+  navigatePage = host.navigate;
+}
+
+const schema = (properties: Record<string, unknown>, required: string[] = []) => ({
+  type: "object", properties, required, additionalProperties: false
+});
+export const browserTools = [
+  { name: "browser_get_active_tab", description: "Read the active browser tab URL and title.", input_schema: schema({}), annotations: { readOnlyHint: true, destructiveHint: false } },
+  { name: "browser_read_page", description: "Extract readable visible DOM text and the current text selection from the active page. Limit output to the requested character count.", input_schema: schema({ maxChars: { type: "integer", minimum: 100, maximum: 20000 } }), annotations: { readOnlyHint: true, destructiveHint: false } },
+  { name: "browser_screenshot", description: "Capture a screenshot of the active browser viewport. Returns a PNG data URL.", input_schema: schema({}), annotations: { readOnlyHint: true, destructiveHint: false } },
+  { name: "browser_navigate", description: "Navigate the active tab to an HTTP or HTTPS URL.", input_schema: schema({ url: { type: "string", description: "Destination URL" } }, ["url"]), annotations: { readOnlyHint: false, destructiveHint: false } },
+  { name: "browser_click", description: "Click one element on the active page using a CSS selector.", input_schema: schema({ selector: { type: "string" } }, ["selector"]), annotations: { readOnlyHint: false, destructiveHint: false } },
+  { name: "browser_fill", description: "Fill an input, textarea or contenteditable element on the active page using a CSS selector.", input_schema: schema({ selector: { type: "string" }, value: { type: "string" } }, ["selector", "value"]), annotations: { readOnlyHint: false, destructiveHint: false } }
+] as const;
+
+export function getBrowserTool(name: string) {
+  return browserTools.find(tool => tool.name === name);
+}
+export function browserToolDomain() {
+  const page = getActivePage();
+  try { return page ? new URL(page.state.url).origin : "browser: no active tab"; }
+  catch { return "browser: local"; }
+}
+export async function callBrowserTool(name: string, args: Record<string, unknown>, signal: AbortSignal): Promise<unknown> {
+  if (signal.aborted) throw new Error("Tool call cancelled");
+  const page = getActivePage();
+  if (!page || page.webContents.isDestroyed()) throw new Error("No active browser tab");
+  const contents = page.webContents;
+  if (name === "browser_get_active_tab") return { title: page.state.title, url: page.state.url };
+  if (name === "browser_read_page") {
+    const maxChars = Math.max(100, Math.min(20000, Number(args.maxChars) || 12000));
+    return contents.executeJavaScript(`(() => ({ title: document.title, url: location.href, selection: window.getSelection()?.toString() || "", text: (document.body?.innerText || "").slice(0, ${maxChars}) }))()`);
+  }
+  if (name === "browser_screenshot") {
+    const image = await contents.capturePage();
+    return { mimeType: "image/png", dataUrl: image.toDataURL() };
+  }
+  if (name === "browser_navigate") {
+    const url = new URL(String(args.url || ""));
+    if (!["http:", "https:"].includes(url.protocol)) throw new Error("Only HTTP and HTTPS navigation is allowed");
+    await navigatePage(url.toString());
+    return { navigated: true, url: url.toString() };
+  }
+  if (name === "browser_click") {
+    const selector = JSON.stringify(String(args.selector || ""));
+    return contents.executeJavaScript(`(() => { const el = document.querySelector(${selector}); if (!el) throw new Error("Selector did not match an element"); el.scrollIntoView({ block: "center" }); el.click(); return { clicked: true, tag: el.tagName, text: (el.innerText || el.getAttribute("aria-label") || "").slice(0, 300) }; })()`);
+  }
+  if (name === "browser_fill") {
+    const selector = JSON.stringify(String(args.selector || ""));
+    const value = JSON.stringify(String(args.value ?? ""));
+    return contents.executeJavaScript(`(() => { const el = document.querySelector(${selector}); if (!el) throw new Error("Selector did not match an element"); if (!(el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement || el.isContentEditable)) throw new Error("Target is not an editable control"); el.focus(); if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement) { const setter = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), "value")?.set; setter?.call(el, ${value}); } else el.textContent = ${value}; el.dispatchEvent(new Event("input", { bubbles: true })); el.dispatchEvent(new Event("change", { bubbles: true })); return { filled: true, tag: el.tagName }; })()`);
+  }
+  throw new Error("Unknown browser tool");
+}
