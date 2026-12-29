@@ -55,21 +55,46 @@ async function load(): Promise<McpServerConfig[]> {
     return [];
   }
 }
+function resolveEnvValue(value: string, label: string) {
+  const match = /^\\$ENV:([A-Za-z_][A-Za-z0-9_]*)$/.exec(value);
+  if (!match) return value;
+  const resolved = process.env[match[1]];
+  if (!resolved) throw new Error("Missing environment variable for " + label);
+  return resolved;
+}
+function configSecrets(config: McpServerConfig) {
+  const values = [...Object.values(config.env ?? {}), ...Object.values(config.headers ?? {})];
+  if (config.bearerTokenEnv && process.env[config.bearerTokenEnv]) values.push(process.env[config.bearerTokenEnv]!);
+  for (const value of [...values]) {
+    const match = /^\\$ENV:([A-Za-z_][A-Za-z0-9_]*)$/.exec(value);
+    if (match && process.env[match[1]]) values.push(process.env[match[1]]!);
+  }
+  return values;
+}
 function makeTransport(config: McpServerConfig): Transport {
   if (config.transport === "stdio") {
     if (!config.command?.trim()) throw new Error("stdio command is required");
     const inherited = ["PATH", "HOME", "USER", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "SYSTEMROOT", "WINDIR", "TEMP", "TMP", "TMPDIR", "LANG", "LC_ALL"];
     const env: Record<string, string> = {};
     for (const key of inherited) if (process.env[key]) env[key] = process.env[key]!;
-    for (const [key, value] of Object.entries(config.env ?? {})) if (/^[A-Za-z_][A-Za-z0-9_]*$/.test(key) && typeof value === "string") env[key] = value;
+    for (const [key, value] of Object.entries(config.env ?? {})) {
+      if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key) || typeof value !== "string") continue;
+      if (/(TOKEN|KEY|SECRET|PASSWORD|CREDENTIAL|AUTH)/i.test(key) && !value.startsWith("$ENV:")) throw new Error("Use an $ENV:NAME reference for secret variable " + key);
+      env[key] = resolveEnvValue(value, key);
+    }
     return new StdioClientTransport({ command: config.command, args: config.args ?? [], cwd: config.cwd || undefined, env });
   }
   if (!config.url) throw new Error("HTTP URL is required");
   const url = new URL(config.url);
   if (url.protocol !== "https:" && !["localhost", "127.0.0.1", "::1"].includes(url.hostname)) throw new Error("Use HTTPS for remote MCP endpoints");
-  const headers = { ...(config.headers ?? {}) };
+  const headers: Record<string, string> = {};
+  for (const [key, value] of Object.entries(config.headers ?? {})) {
+    if (/(authorization|cookie|api[-_]?key|token|secret)/i.test(key) && !value.startsWith("$ENV:")) throw new Error("Use an $ENV:NAME reference for secret header " + key);
+    headers[key] = resolveEnvValue(value, key);
+  }
   const token = config.bearerTokenEnv ? process.env[config.bearerTokenEnv] : undefined;
-  if (token) headers.Authorization = `Bearer ${token}`;
+  if (config.bearerTokenEnv && !token) throw new Error("Configured bearer token environment variable is missing");
+  if (token) headers.Authorization = "Bearer " + token;
   return new StreamableHTTPClientTransport(url, { requestInit: { headers } });
 }
 function timeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
@@ -135,7 +160,7 @@ async function connect(entry: Entry, retrying = false) {
     transport.onerror = error => {
       if (entry.generation === generation && !entry.closing) {
         entry.state.status = "error";
-        entry.state.error = errorText(error, [...Object.values(entry.config.env ?? {}), ...Object.values(entry.config.headers ?? {}), entry.config.bearerTokenEnv ? process.env[entry.config.bearerTokenEnv] ?? "" : ""]);
+        entry.state.error = errorText(error, configSecrets(entry.config));
         publish();
         schedule(entry);
       }
