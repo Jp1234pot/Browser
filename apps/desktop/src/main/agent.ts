@@ -20,6 +20,7 @@ const MAX_USER_MESSAGE = 16000;
 const MAX_TOOL_ARGUMENTS = 64000;
 const MAX_SESSIONS = 24;
 const MAX_HISTORY_MESSAGES = 60;
+const MAX_ASSISTANT_CHARS = 32000;
 
 function emit(event: AgentEvent) {
   for (const contents of surfaces()) if (!contents.isDestroyed()) contents.send("agent:event", event);
@@ -202,7 +203,10 @@ async function runSession(sessionId: string, userMessage: string) {
     for (let turn = 0; turn < MAX_TURNS; turn++) {
       if (signal.aborted) throw new Error("Request cancelled");
       emit({ type: "status", message: turn === 0 ? "Thinking…" : "Continuing with tool results…" });
+      let streamedChars = 0;
       const result = await llm.streamTurn(modelMessages(config.provider, session.messages), modelTools, signal, token => {
+        streamedChars += token.length;
+        if (streamedChars > MAX_ASSISTANT_CHARS) throw new Error("Assistant response exceeded the 32,000 character limit");
         emit({ type: "token", text: token });
       });
       session.messages.push(result.assistantMessage);
