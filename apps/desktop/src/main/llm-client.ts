@@ -31,17 +31,24 @@ async function streamEvents(response: Response, onData: (event: any) => void, si
     if (parsed.type === "error" || parsed.error) throw new Error(parsed.error?.message ?? parsed.message ?? "Provider stream failed");
     onData(parsed);
   };
-  while (true) {
-    if (signal.aborted) throw new Error("Request cancelled");
-    const { done, value } = await reader.read();
-    buffer += decoder.decode(value, { stream: !done });
-    const blocks = buffer.split(/\r?\n\r?\n/);
-    buffer = blocks.pop() ?? "";
-    for (const block of blocks) consume(block);
-    if (done) {
-      if (buffer.trim()) consume(buffer);
-      break;
+  try {
+    while (true) {
+      if (signal.aborted) throw new Error("Request cancelled");
+      const { done, value } = await reader.read();
+      buffer += decoder.decode(value, { stream: !done });
+      const blocks = buffer.split(/\r?\n\r?\n/);
+      buffer = blocks.pop() ?? "";
+      for (const block of blocks) consume(block);
+      if (done) {
+        if (buffer.trim()) consume(buffer);
+        break;
+      }
     }
+  } catch (error) {
+    await reader.cancel().catch(() => undefined);
+    throw error;
+  } finally {
+    reader.releaseLock();
   }
 }
 async function openAiTurn(config: LlmConfig, messages: any[], tools: ModelTool[], signal: AbortSignal, onToken: (text: string) => void): Promise<ModelTurn> {
