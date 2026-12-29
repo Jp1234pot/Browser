@@ -60,6 +60,7 @@ async function writeConfig(config: LlmConfig) {
   if (!["openai-compatible", "anthropic"].includes(complete.provider)) throw new Error("Unsupported LLM provider");
   if (!complete.apiKey || !complete.model.trim() || !complete.baseUrl.trim()) throw new Error("Provider, model, endpoint and API key are required");
   const endpoint = new URL(config.baseUrl);
+  if (endpoint.username || endpoint.password || endpoint.search || endpoint.hash) throw new Error("Provider endpoint must not embed credentials, query parameters or fragments");
   if (endpoint.protocol !== "https:" && !["localhost", "127.0.0.1", "::1"].includes(endpoint.hostname)) throw new Error("Provider endpoint must use HTTPS");
   const path = CONFIG_FILE();
   await mkdir(app.getPath("userData"), { recursive: true });
@@ -284,6 +285,7 @@ export function registerAgentIpc(assertTrusted: (event: Electron.IpcMainInvokeEv
   });
   ipcMain.handle("agent:save-config", async (event, config: LlmConfig) => {
     assertTrusted(event);
+    if (!config || typeof config !== "object" || typeof config.apiKey !== "string" || config.apiKey.length > 4096 || typeof config.baseUrl !== "string" || config.baseUrl.length > 2048 || typeof config.model !== "string" || config.model.length > 200) throw new Error("Invalid or oversized provider configuration");
     await writeConfig(config);
   });
   ipcMain.handle("agent:send", (event, message: string, requestedSessionId?: string) => {
