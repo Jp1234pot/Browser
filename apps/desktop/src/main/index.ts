@@ -1,4 +1,4 @@
-import { app, BaseWindow, WebContentsView, ipcMain, session } from "electron";
+import { app, BaseWindow, WebContentsView, ipcMain, screen, session } from "electron";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { BrowserTab, CreateTabOptions, IPC, TabId } from "@browser/shared";
@@ -225,6 +225,7 @@ async function createWindow(): Promise<void> {
     }
   });
   window.on("resize", layout);
+  window.on("move", layout);
   window.on("closed", () => {
     trustedShellIds.clear();
     for (const { view, session: tabSession } of tabs.values()) {
@@ -241,6 +242,7 @@ async function createWindow(): Promise<void> {
 app.whenReady().then(async () => {
   registerIpc();
   await createWindow();
+  screen.on("display-metrics-changed", layout);
   await initializeMcpHost();
   app.on("activate", () => {
     if (BaseWindow.getAllWindows().length === 0) void createWindow();
