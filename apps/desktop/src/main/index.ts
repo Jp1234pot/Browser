@@ -226,7 +226,10 @@ async function createWindow(): Promise<void> {
   window.on("resize", layout);
   window.on("closed", () => {
     trustedShellIds.clear();
-    for (const { view } of tabs.values()) view.webContents.close();
+    for (const { view, session: tabSession } of tabs.values()) {
+      view.webContents.close();
+      void Promise.all([tabSession.clearStorageData(), tabSession.clearCache()]).catch(() => undefined);
+    }
     chrome.webContents.close();
     sidebar.webContents.close();
   });
