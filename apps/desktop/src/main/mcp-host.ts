@@ -69,7 +69,14 @@ function configSecrets(config: McpServerConfig) {
     const match = /^\$ENV:([A-Za-z_][A-Za-z0-9_]*)$/.exec(value);
     if (match && process.env[match[1]]) values.push(process.env[match[1]]!);
   }
-  return values;
+  return values.filter((value): value is string => typeof value === "string" && value.length >= 8);
+}
+function redactMcpValue(value: unknown, config: McpServerConfig) {
+  const serialized = JSON.stringify(value);
+  if (serialized === undefined) return value;
+  let safe = serialized;
+  for (const secret of configSecrets(config)) safe = safe.split(secret).join("[redacted]");
+  return JSON.parse(safe);
 }
 function makeTransport(config: McpServerConfig): Transport {
   if (config.transport === "stdio") {
@@ -200,7 +207,7 @@ export async function callMcpTool(serverId: string, name: string, args: Record<s
   try {
     const result = await entry.client.callTool({ name, arguments: args }, { signal });
     if (JSON.stringify(result).length > 1000000) throw new Error("MCP tool result exceeds the 1 MB limit");
-    return result;
+    return redactMcpValue(result, entry.config);
   } catch (error) {
     throw new Error(errorText(error, configSecrets(entry.config)));
   }
@@ -294,7 +301,7 @@ export function registerMcpIpc(assertTrusted: (event: Electron.IpcMainInvokeEven
       if (JSON.stringify(args ?? {}).length > 64000) throw new Error("MCP tool arguments exceed the 64 KB limit");
       const result = await entry.client.callTool({ name, arguments: args }, { signal: controller.signal });
       if (JSON.stringify(result).length > 1000000) throw new Error("MCP tool result exceeds the 1 MB IPC limit");
-      return { result, durationMs: Date.now() - started };
+      return { result: redactMcpValue(result, entry.config), durationMs: Date.now() - started };
     } finally { clearTimeout(timer); toolCalls.delete(requestId); }
   });
   ipcMain.handle(IPC.mcpCancelTool, (event, requestId: string) => {
