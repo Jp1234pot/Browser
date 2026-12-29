@@ -95,8 +95,8 @@ async function anthropicTurn(config: LlmConfig, messages: any[], tools: ModelToo
     if (block.type === "tool_use") {
       try { block.input = block.partial ? JSON.parse(block.partial) : block.input ?? {}; }
       catch { throw new Error(`Model returned invalid JSON arguments for ${block.name}`); }
-      delete block.partial;
     }
+    delete block.partial;
     return block;
   });
   const toolCalls = content.filter(block => block.type === "tool_use").map(block => ({ id: block.id, name: block.name, arguments: block.input ?? {} }));
