@@ -1,5 +1,6 @@
 import { FormEvent, useEffect, useState } from "react";
 import type { BrowserTab } from "@browser/shared";
+import McpManager from "./McpManager";
 
 function ChromeSurface() {
   const [tabs, setTabs] = useState<BrowserTab[]>([]);
@@ -47,26 +48,12 @@ function SidebarSurface() {
   }, []);
   const active = tabs.find(tab => tab.active);
   return <aside className="flex h-full flex-col bg-slate-900 p-4 text-slate-100">
-    <div className="mb-4 flex items-center justify-between">
-      <h1 className="text-sm font-semibold tracking-wide">AI ASSISTANT</h1>
-      <span className="rounded-full bg-indigo-500/15 px-2 py-1 text-xs text-indigo-300">Ready</span>
-    </div>
-    <div className="rounded-xl border border-slate-700 bg-slate-800/70 p-3">
+    <div className="mb-4 flex items-center justify-between"><h1 className="text-sm font-semibold tracking-wide">BROWSER ASSISTANT</h1><span className="rounded-full bg-indigo-500/15 px-2 py-1 text-xs text-indigo-300">MCP</span></div>
+    <div className="mb-4 rounded-xl border border-slate-700 bg-slate-800/70 p-3">
       <p className="text-xs uppercase tracking-wider text-slate-400">Current page</p>
       <p className="mt-2 break-words text-sm">{active?.title || "No active tab"}</p>
       <p className="mt-1 break-all text-xs text-slate-400">{active?.url || "Open a page to begin"}</p>
     </div>
-    <div className="mt-4 flex-1 rounded-xl border border-dashed border-slate-700 p-3 text-sm text-slate-400">
-      The assistant panel is isolated from page content. Connect a trusted AI service in the main process to add page-aware actions.
-    </div>
-    <div className="mt-3 flex gap-2">
-      <input disabled placeholder="Ask about this page…" className="min-w-0 flex-1 rounded-lg border border-slate-700 bg-slate-800 px-3 py-2 text-sm opacity-60" />
-      <button disabled className="rounded-lg bg-indigo-500 px-3 text-sm font-medium opacity-50">Send</button>
-    </div>
+    <McpManager />
   </aside>;
-}
-
-export default function App() {
-  const surface = new URLSearchParams(window.location.search).get("surface");
-  return surface === "sidebar" ? <SidebarSurface /> : <ChromeSurface />;
 }
