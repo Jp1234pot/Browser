@@ -51,7 +51,11 @@ async function load(): Promise<McpServerConfig[]> {
 function makeTransport(config: McpServerConfig): Transport {
   if (config.transport === "stdio") {
     if (!config.command?.trim()) throw new Error("stdio command is required");
-    return new StdioClientTransport({ command: config.command, args: config.args ?? [], cwd: config.cwd || undefined, env: Object.fromEntries(Object.entries({ ...process.env, ...(config.env ?? {}) }).filter((item): item is [string, string] => typeof item[1] === "string")) });
+    const inherited = ["PATH", "HOME", "USER", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "SYSTEMROOT", "WINDIR", "TEMP", "TMP", "TMPDIR", "LANG", "LC_ALL"];
+    const env: Record<string, string> = {};
+    for (const key of inherited) if (process.env[key]) env[key] = process.env[key]!;
+    for (const [key, value] of Object.entries(config.env ?? {})) if (/^[A-Za-z_][A-Za-z0-9_]*$/.test(key) && typeof value === "string") env[key] = value;
+    return new StdioClientTransport({ command: config.command, args: config.args ?? [], cwd: config.cwd || undefined, env });
   }
   if (!config.url) throw new Error("HTTP URL is required");
   const url = new URL(config.url);
