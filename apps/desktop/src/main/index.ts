@@ -3,6 +3,8 @@ import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { BrowserTab, CreateTabOptions, IPC, TabId } from "@browser/shared";
 import { initializeMcpHost, registerMcpIpc, shutdownMcpHost } from "./mcp-host";
+import { registerAgentIpc } from "./agent";
+import { setBrowserToolHost } from "./browser-tools";
 
 const CHROME_HEIGHT = 112;
 const SIDEBAR_WIDTH = 360;
@@ -188,6 +190,7 @@ function registerIpc(): void {
     requireTab(id).view.webContents.reload();
   });
   registerMcpIpc(assertTrustedShell, () => [chrome.webContents, sidebar.webContents]);
+  registerAgentIpc(assertTrustedShell, () => [sidebar.webContents]);
 }
 
 async function createWindow(): Promise<void> {
@@ -212,6 +215,17 @@ async function createWindow(): Promise<void> {
       : sidebar.webContents.loadFile(join(__dirname, "../../dist/renderer/index.html"), { query: { surface: "sidebar" } })
   ]);
   await createTab({ url: DEFAULT_URL });
+  setBrowserToolHost({
+    getActivePage: () => {
+      if (!activeTabId) return undefined;
+      const active = tabs.get(activeTabId);
+      return active ? { state: active.state, webContents: active.view.webContents } : undefined;
+    },
+    navigate: url => {
+      if (!activeTabId) throw new Error("No active tab");
+      return requireTab(activeTabId).view.webContents.loadURL(url);
+    }
+  });
   window.on("resize", layout);
   window.on("closed", () => {
     trustedShellIds.clear();
