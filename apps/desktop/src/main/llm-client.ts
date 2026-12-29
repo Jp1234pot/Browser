@@ -46,7 +46,7 @@ async function streamEvents(response: Response, onData: (event: any) => void, si
 }
 async function openAiTurn(config: LlmConfig, messages: any[], tools: ModelTool[], signal: AbortSignal, onToken: (text: string) => void): Promise<ModelTurn> {
   const response = await fetch(endpoint(config.baseUrl, "/chat/completions"), {
-    method: "POST", signal, redirect: "error", redirect: "error",
+    method: "POST", signal, redirect: "error",
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${config.apiKey}` },
     body: JSON.stringify({
       model: config.model, messages, stream: true,
@@ -81,7 +81,7 @@ async function openAiTurn(config: LlmConfig, messages: any[], tools: ModelTool[]
 async function anthropicTurn(config: LlmConfig, messages: any[], tools: ModelTool[], signal: AbortSignal, onToken: (text: string) => void): Promise<ModelTurn> {
   const system = messages.find(message => message.role === "system")?.content;
   const response = await fetch(endpoint(config.baseUrl, "/v1/messages"), {
-    method: "POST", signal,
+    method: "POST", signal, redirect: "error",
     headers: { "Content-Type": "application/json", "x-api-key": config.apiKey, "anthropic-version": "2023-06-01" },
     body: JSON.stringify({
       model: config.model, max_tokens: 4096, stream: true, messages: messages.filter(message => message.role !== "system"), ...(system ? { system } : {}),
