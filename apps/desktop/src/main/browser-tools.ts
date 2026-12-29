@@ -29,11 +29,14 @@ export function browserToolDomain(tabId?: string) {
   try { return page ? new URL(page.state.url).origin : "browser: no active tab"; }
   catch { return "browser: local"; }
 }
-export async function callBrowserTool(name: string, args: Record<string, unknown>, signal: AbortSignal, tabId?: string): Promise<unknown> {
+export async function callBrowserTool(name: string, args: Record<string, unknown>, signal: AbortSignal, tabId?: string, expectedDomain?: string): Promise<unknown> {
   if (signal.aborted) throw new Error("Tool call cancelled");
   const page = getActivePage(tabId);
   if (!page || page.webContents.isDestroyed()) throw new Error("No active browser tab");
   const contents = page.webContents;
+  let currentDomain = "browser: local";
+  try { currentDomain = new URL(page.state.url).origin; } catch { /* about:blank */ }
+  if (expectedDomain && currentDomain !== expectedDomain) throw new Error("The target tab changed domains after tool selection. Request the action again for the new page.");
   if (name === "browser_get_active_tab") return { title: page.state.title, url: page.state.url };
   if (name === "browser_read_page") {
     const maxChars = Math.max(100, Math.min(20000, Number(args.maxChars) || 12000));
