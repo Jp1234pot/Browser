@@ -4,6 +4,8 @@ on:
     branches: ["feature/agentic-sidebar"]
   pull_request:
     branches: ["main"]
+permissions:
+  contents: read
 jobs:
   build:
     runs-on: ubuntu-latest
