@@ -157,6 +157,11 @@ export function getMcpTool(serverId: string, name: string) {
   return entry.state.primitives.find(item => item.kind === "tool" && item.name === name);
 }
 export function getMcpServers() { return snapshot(); }
+export function getMcpToolDomain(serverId: string) {
+  const config = requireEntry(serverId).config;
+  if (config.transport === "http" && config.url) { try { return new URL(config.url).origin; } catch { return "mcp:invalid-url"; } }
+  return "mcp:local:" + serverId;
+}
 function requireEntry(id: string) {
   const entry = entries.get(id);
   if (!entry) throw new Error("Unknown MCP server");
