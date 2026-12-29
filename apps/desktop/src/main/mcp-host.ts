@@ -232,6 +232,11 @@ export function registerMcpIpc(assertTrusted: (event: Electron.IpcMainInvokeEven
     assertTrusted(event);
     if (!input || typeof input !== "object" || JSON.stringify(input).length > 64000) throw new Error("Invalid or oversized MCP configuration");
     const config = { ...input, id: randomUUID() } as McpServerConfig;
+    if (config.transport === "stdio") {
+      for (const [key, value] of Object.entries(config.env ?? {})) if (/(TOKEN|KEY|SECRET|PASSWORD|CREDENTIAL|AUTH)/i.test(key) && !value.startsWith("$ENV:")) throw new Error("Use an $ENV:NAME reference for secret variable " + key);
+    } else {
+      for (const [key, value] of Object.entries(config.headers ?? {})) if (/(authorization|cookie|api[-_]?key|token|secret)/i.test(key) && !value.startsWith("$ENV:")) throw new Error("Use an $ENV:NAME reference for secret header " + key);
+    }
     const entry: Entry = { config, state: state(config, config.enabled ? "disconnected" : "disabled"), generation: 0, retries: 0, closing: false };
     entries.set(config.id, entry);
     await save();
