@@ -43,8 +43,12 @@ export async function callBrowserTool(name: string, args: Record<string, unknown
     return contents.executeJavaScript(`(() => ({ title: document.title, url: location.href, selection: window.getSelection()?.toString() || "", text: (document.body?.innerText || "").slice(0, ${maxChars}) }))()`);
   }
   if (name === "browser_screenshot") {
-    const image = await contents.capturePage();
-    return { mimeType: "image/png", ...image.getSize(), dataUrl: image.toDataURL() };
+    const captured = await contents.capturePage();
+    const size = captured.getSize();
+    const image = size.width > 1280 ? captured.resize({ width: 1280 }) : captured;
+    const dataUrl = "data:image/jpeg;base64," + image.toJPEG(65).toString("base64");
+    if (dataUrl.length > 1800000) throw new Error("Screenshot exceeds the 1.8 MB transfer limit");
+    return { mimeType: "image/jpeg", ...image.getSize(), dataUrl };
   }
   if (name === "browser_navigate") {
     const url = new URL(String(args.url || ""));
