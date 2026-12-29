@@ -42,7 +42,7 @@ export async function callBrowserTool(name: string, args: Record<string, unknown
   }
   if (name === "browser_screenshot") {
     const image = await contents.capturePage();
-    return { mimeType: "image/png", dataUrl: image.toDataURL() };
+    return { mimeType: "image/png", ...image.getSize(), dataUrl: image.toDataURL() };
   }
   if (name === "browser_navigate") {
     const url = new URL(String(args.url || ""));
