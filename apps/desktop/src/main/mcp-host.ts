@@ -81,7 +81,7 @@ async function close(entry: Entry) {
   const pid = childPids.get(entry.config.id);
   entry.client = undefined;
   entry.transport = undefined;
-  if (client) await Promise.race([client.close().catch(() => undefined), new Promise(resolve => setTimeout(resolve, 4000))]);
+  if (client) await timeout(client.close(), 4000, "MCP shutdown").catch(() => undefined);
   if (pid) {
     try { process.kill(pid, 0); process.kill(pid, "SIGTERM"); } catch { childPids.delete(entry.config.id); }
     if (childPids.has(entry.config.id)) {
@@ -197,6 +197,7 @@ export function registerMcpIpc(assertTrusted: (event: Electron.IpcMainInvokeEven
   ipcMain.handle(IPC.mcpList, event => { assertTrusted(event); return snapshot(); });
   ipcMain.handle(IPC.mcpAdd, async (event, input: Omit<McpServerConfig, "id">) => {
     assertTrusted(event);
+    if (!input || typeof input !== "object" || JSON.stringify(input).length > 64000) throw new Error("Invalid or oversized MCP configuration");
     const config = { ...input, id: randomUUID() } as McpServerConfig;
     const entry: Entry = { config, state: state(config, config.enabled ? "disconnected" : "disabled"), generation: 0, retries: 0, closing: false };
     entries.set(config.id, entry);
@@ -235,6 +236,7 @@ export function registerMcpIpc(assertTrusted: (event: Electron.IpcMainInvokeEven
   ipcMain.handle(IPC.mcpCallTool, async (event, id: string, name: string, args: Record<string, unknown>, requestId: string) => {
     assertTrusted(event);
     const entry = requireEntry(id);
+    if (JSON.stringify(args ?? {}).length > 64000) throw new Error("MCP tool arguments exceed the 64 KB limit");
     if (entry.state.status !== "connected" || !entry.client) throw new Error("MCP server is not connected");
     const primitive = entry.state.primitives.find(item => item.kind === "tool" && item.name === name);
     if (!primitive) throw new Error("Tool not found on this server");
@@ -247,7 +249,9 @@ export function registerMcpIpc(assertTrusted: (event: Electron.IpcMainInvokeEven
     const timer = setTimeout(() => controller.abort("Tool call timed out"), CALL_TIMEOUT);
     const started = Date.now();
     try {
+      if (JSON.stringify(args ?? {}).length > 64000) throw new Error("MCP tool arguments exceed the 64 KB limit");
       const result = await entry.client.callTool({ name, arguments: args }, { signal: controller.signal });
+      if (JSON.stringify(result).length > 1000000) throw new Error("MCP tool result exceeds the 1 MB IPC limit");
       return { result, durationMs: Date.now() - started };
     } finally { clearTimeout(timer); toolCalls.delete(requestId); }
   });
