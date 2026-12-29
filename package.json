@@ -33,5 +33,6 @@
     "app-builder-lib": {
       "tar": "^8.1.6"
     }
-  }
+  },
+  "desktopName": "browser"
 }
