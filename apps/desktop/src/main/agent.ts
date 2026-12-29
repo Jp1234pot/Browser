@@ -29,12 +29,6 @@ async function ensureSafeStorage() {
     throw new Error("No OS secret store is available. Configure a system keyring before saving an API key.");
   }
 }
-async function ensureSafeStorage() {
-  if (!await safeStorage.isAsyncEncryptionAvailable()) throw new Error("OS credential encryption is unavailable");
-  if (process.platform === "linux" && safeStorage.getSelectedStorageBackend() === "basic_text") {
-    throw new Error("No OS secret store is available. Configure a system keyring before saving an API key.");
-  }
-}
 async function readConfig(): Promise<LlmConfig | null> {
   try {
     await ensureSafeStorage();
