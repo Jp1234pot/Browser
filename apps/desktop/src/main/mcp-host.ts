@@ -197,9 +197,13 @@ export async function callMcpTool(serverId: string, name: string, args: Record<s
   if (JSON.stringify(args ?? {}).length > 64000) throw new Error("MCP tool arguments exceed the 64 KB limit");
   if (entry.state.status !== "connected" || !entry.client) throw new Error("MCP server is not connected");
   if (!entry.state.primitives.some(item => item.kind === "tool" && item.name === name)) throw new Error("Tool not found on this server");
-  const result = await entry.client.callTool({ name, arguments: args }, { signal });
-  if (JSON.stringify(result).length > 1000000) throw new Error("MCP tool result exceeds the 1 MB limit");
-  return result;
+  try {
+    const result = await entry.client.callTool({ name, arguments: args }, { signal });
+    if (JSON.stringify(result).length > 1000000) throw new Error("MCP tool result exceeds the 1 MB limit");
+    return result;
+  } catch (error) {
+    throw new Error(errorText(error, configSecrets(entry.config)));
+  }
 }
 export function getMcpTool(serverId: string, name: string) {
   const entry = requireEntry(serverId);
