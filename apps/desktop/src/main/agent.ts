@@ -5,7 +5,7 @@ import { join } from "node:path";
 import type { AgentEvent, AgentToolCall, LlmConfig } from "@browser/shared";
 import { callMcpTool, getMcpServers, getMcpToolDomain } from "./mcp-host";
 import { browserTools, browserToolDomain, callBrowserTool, getBrowserTool } from "./browser-tools";
-import { streamModelTurn, type ModelTool } from "./llm-client";
+import { createLlmClient, type ModelTool } from "./llm-client";
 
 type ToolBinding = { modelName: string; serverId?: string; name: string; domain: string; annotations?: { readOnlyHint?: boolean; destructiveHint?: boolean }; schema: Record<string, unknown>; description?: string };
 type Session = { messages: any[]; allowed: Set<string>; controller?: AbortController };
@@ -146,6 +146,7 @@ async function runSession(sessionId: string, userMessage: string) {
     }
     session.messages.push({ role: "user", content: userMessage });
     const bindings = toolBindings();
+    const llm = createLlmClient(config);
     const modelTools: ModelTool[] = bindings.map(binding => ({
       name: binding.modelName, description: binding.description,
       input_schema: binding.schema
@@ -154,7 +155,7 @@ async function runSession(sessionId: string, userMessage: string) {
       if (signal.aborted) throw new Error("Request cancelled");
       emit({ type: "status", message: turn === 0 ? "Thinking…" : "Continuing with tool results…" });
       let streamed = "";
-      const result = await streamModelTurn(config, modelMessages(config.provider, session.messages), modelTools, signal, token => {
+      const result = await llm.streamTurn(modelMessages(config.provider, session.messages), modelTools, signal, token => {
         streamed += token;
         emit({ type: "token", text: token });
       });
