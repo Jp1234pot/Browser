@@ -116,3 +116,14 @@ export async function streamModelTurn(config: LlmConfig, messages: any[], tools:
     ? anthropicTurn(config, messages, tools, signal, onToken)
     : openAiTurn(config, messages, tools, signal, onToken);
 }
+
+export interface LlmClient {
+  streamTurn(messages: any[], tools: ModelTool[], signal: AbortSignal, onToken: (text: string) => void): Promise<ModelTurn>;
+}
+export function createLlmClient(config: LlmConfig): LlmClient {
+  return {
+    streamTurn: (messages, tools, signal, onToken) => config.provider === "anthropic"
+      ? anthropicTurn(config, messages, tools, signal, onToken)
+      : openAiTurn(config, messages, tools, signal, onToken)
+  };
+}
