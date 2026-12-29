@@ -15,6 +15,7 @@ const approvals = new Map<string, PendingApproval>();
 let surfaces: () => Electron.WebContents[] = () => [];
 const CONFIG_FILE = () => join(app.getPath("userData"), "llm-config.enc");
 const MAX_TURNS = 8;
+const MAX_TOOL_CALLS_PER_TURN = 12;
 const MAX_TOOL_OUTPUT = 24000;
 const MAX_USER_MESSAGE = 16000;
 const MAX_TOOL_ARGUMENTS = 64000;
@@ -210,6 +211,7 @@ async function runSession(sessionId: string, userMessage: string) {
         emit({ type: "token", text: token });
       });
       session.messages.push(result.assistantMessage);
+      if (result.toolCalls.length > MAX_TOOL_CALLS_PER_TURN) throw new Error("Model requested more than 12 tools in one turn");
       if (!result.toolCalls.length) {
         emit({ type: "done" });
         return;
