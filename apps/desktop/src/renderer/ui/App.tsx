@@ -1,6 +1,6 @@
 import { FormEvent, useEffect, useState } from "react";
 import type { BrowserTab } from "@browser/shared";
-import McpManager from "./McpManager";
+import Assistant from "./Assistant";
 
 function ChromeSurface() {
   const [tabs, setTabs] = useState<BrowserTab[]>([]);
@@ -41,19 +41,5 @@ function ChromeSurface() {
 }
 
 function SidebarSurface() {
-  const [tabs, setTabs] = useState<BrowserTab[]>([]);
-  useEffect(() => {
-    void window.browser.tabs.list().then(setTabs);
-    return window.browser.onTabsChanged(setTabs);
-  }, []);
-  const active = tabs.find(tab => tab.active);
-  return <aside className="flex h-full flex-col bg-slate-900 p-4 text-slate-100">
-    <div className="mb-4 flex items-center justify-between"><h1 className="text-sm font-semibold tracking-wide">BROWSER ASSISTANT</h1><span className="rounded-full bg-indigo-500/15 px-2 py-1 text-xs text-indigo-300">MCP</span></div>
-    <div className="mb-4 rounded-xl border border-slate-700 bg-slate-800/70 p-3">
-      <p className="text-xs uppercase tracking-wider text-slate-400">Current page</p>
-      <p className="mt-2 break-words text-sm">{active?.title || "No active tab"}</p>
-      <p className="mt-1 break-all text-xs text-slate-400">{active?.url || "Open a page to begin"}</p>
-    </div>
-    <McpManager />
-  </aside>;
+  return <Assistant />;
 }
