@@ -228,6 +228,12 @@ async function runSession(sessionId: string, userMessage: string) {
           binding.annotations = tool.annotations;
           binding.domain = getMcpToolDomain(binding.serverId);
         }
+        if (!requested.arguments || typeof requested.arguments !== "object" || Array.isArray(requested.arguments) || JSON.stringify(requested.arguments).length > MAX_TOOL_ARGUMENTS) {
+          const error = "Tool arguments are invalid or exceed the 64 KB limit.";
+          if (config.provider === "anthropic") session.messages.push({ role: "user", content: [{ type: "tool_result", tool_use_id: requested.id, content: error, is_error: true }] });
+          else session.messages.push({ role: "tool", tool_call_id: requested.id, content: error });
+          continue;
+        }
         const call: AgentToolCall = { id: requested.id, name: binding.name, serverId: binding.serverId, arguments: requested.arguments };
         emit({ type: "tool-start", call, domain: binding.domain });
         const scope = scopeKey(binding, requested.arguments);
