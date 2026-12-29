@@ -31,6 +31,17 @@ function normalizeInput(input: string): string {
 
 function assertTrustedShell(event: Electron.IpcMainInvokeEvent): void {
   if (!trustedShellIds.has(event.sender.id)) throw new Error("IPC sender is not a trusted application surface");
+  const frameUrl = event.senderFrame?.url;
+  if (!frameUrl) throw new Error("IPC sender frame is unavailable");
+  try {
+    const url = new URL(frameUrl);
+    const isPackagedShell = url.protocol === "file:" && url.pathname.endsWith("/index.html");
+    const devUrl = process.env.VITE_DEV_SERVER_URL;
+    const isDevelopmentShell = Boolean(devUrl && url.origin === new URL(devUrl).origin);
+    if (!isPackagedShell && !isDevelopmentShell) throw new Error("IPC sender is not running the trusted application UI");
+  } catch {
+    throw new Error("IPC sender URL is not trusted");
+  }
 }
 
 function snapshot(): BrowserTab[] {
