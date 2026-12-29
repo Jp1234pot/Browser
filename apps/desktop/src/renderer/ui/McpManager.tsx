@@ -1,7 +1,7 @@
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import type { McpServerState, McpTransportKind } from "@browser/shared";
 
-const initial = { name: "", transport: "stdio" as McpTransportKind, command: "", args: "", cwd: "", env: "", url: "", bearerTokenEnv: "" };
+const initial = { name: "", transport: "stdio" as McpTransportKind, command: "", args: "", cwd: "", env: "", url: "", bearerTokenEnv: "", headers: "" };
 export default function McpManager() {
   const [servers, setServers] = useState<McpServerState[]>([]);
   const [form, setForm] = useState(initial);
@@ -30,7 +30,7 @@ export default function McpManager() {
       const env = form.env.trim() ? JSON.parse(form.env) as Record<string, string> : {};
       const config = form.transport === "stdio"
         ? { name: form.name, transport: "stdio" as const, enabled: true, command: form.command, args: form.args.split(/\s+/).filter(Boolean), cwd: form.cwd || undefined, env }
-        : { name: form.name, transport: "http" as const, enabled: true, url: form.url, bearerTokenEnv: form.bearerTokenEnv || undefined };
+        : { name: form.name, transport: "http" as const, enabled: true, url: form.url, bearerTokenEnv: form.bearerTokenEnv || undefined, headers: form.headers.trim() ? JSON.parse(form.headers) as Record<string, string> : undefined };
       await run(() => window.browser.mcp.add(config));
       setForm(initial);
     } catch (reason) { setError(String(reason)); }
@@ -60,6 +60,7 @@ export default function McpManager() {
       </> : <>
         <input required type="url" value={form.url} onChange={e => setForm({ ...form, url: e.target.value })} placeholder="https://host.example/mcp" className="field" />
         <input value={form.bearerTokenEnv} onChange={e => setForm({ ...form, bearerTokenEnv: e.target.value })} placeholder="Bearer token env variable" className="field" />
+        <textarea value={form.headers} onChange={e => setForm({ ...form, headers: e.target.value })} placeholder='Additional headers JSON, e.g. {"X-API-Key":"..."}' className="field min-h-16" />
       </>}
       <button disabled={busy} className="w-full rounded-lg bg-indigo-500 px-3 py-2 text-sm disabled:opacity-50">Add server</button>
       <p className="text-[11px] leading-4 text-slate-500">stdio launches a local process with your user permissions. Add only servers you trust. Use environment variables for secrets.</p>
