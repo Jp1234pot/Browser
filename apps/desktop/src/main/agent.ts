@@ -218,10 +218,6 @@ async function runSession(sessionId: string, userMessage: string) {
           } else session.messages.push({ role: "tool", tool_call_id: requested.id, content: error });
           continue;
         }
-        if (!binding.serverId) {
-          binding.targetTabId = getActiveBrowserTabId();
-          binding.domain = browserToolDomain(binding.targetTabId);
-        }
         if (binding.serverId) {
           const server = getMcpServers().find(item => item.id === binding.serverId && item.status === "connected");
           const tool = server?.primitives.find(item => item.kind === "tool" && item.name === binding.name);
