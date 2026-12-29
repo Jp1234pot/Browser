@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { BrowserTab, CreateTabOptions, IPC, TabId } from "@browser/shared";
 import { initializeMcpHost, registerMcpIpc, shutdownMcpHost } from "./mcp-host";
-import { registerAgentIpc } from "./agent";
+import { registerAgentIpc, shutdownAgent } from "./agent";
 import { setBrowserToolHost } from "./browser-tools";
 
 const CHROME_HEIGHT = 112;
@@ -249,6 +249,7 @@ app.on("before-quit", event => {
   if (shuttingDown) return;
   event.preventDefault();
   shuttingDown = true;
+  shutdownAgent();
   void shutdownMcpHost().finally(() => app.quit());
 });
 
