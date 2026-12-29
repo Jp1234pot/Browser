@@ -13,6 +13,8 @@ const pretty = (value: unknown) => {
 };
 function ToolCard({ item, onApprove }: { item: TimelineItem; onApprove: (item: TimelineItem, decision: "once" | "allow" | "deny") => void }) {
   const [expanded, setExpanded] = useState(false);
+  let imageSrc = "";
+  try { const parsed = JSON.parse(item.result ?? ""); if (typeof parsed.dataUrl === "string") imageSrc = parsed.dataUrl; } catch { /* Plain text tool output. */ }
   return <article className="rounded-xl border border-slate-700 bg-slate-800/80 p-3 text-xs">
     <div className="flex items-center justify-between gap-2">
       <span className="font-semibold text-indigo-300">{item.kind === "approval" ? "Approval required" : item.call?.name}</span>
@@ -33,7 +35,8 @@ function ToolCard({ item, onApprove }: { item: TimelineItem; onApprove: (item: T
     </div>}
     {item.result && <div className="mt-2">
       <button onClick={() => setExpanded(value => !value)} className="text-slate-400">{expanded ? "Hide output" : "Show output"}</button>
-      {expanded && <pre className="mt-1 max-h-64 overflow-auto whitespace-pre-wrap break-all rounded-lg bg-black/30 p-2 text-[10px]">{item.result}</pre>}
+      {expanded && imageSrc && <img src={imageSrc} alt="Browser viewport screenshot" className="mt-2 max-h-64 w-full rounded-lg object-contain" />}
+      {expanded && <pre className="mt-1 max-h-64 overflow-auto whitespace-pre-wrap break-all rounded-lg bg-black/30 p-2 text-[10px]">{imageSrc ? "Viewport screenshot captured." : item.result}</pre>}
     </div>}
     {item.error && <p className="mt-2 break-words text-red-300">{item.error}</p>}
   </article>;
