@@ -245,3 +245,10 @@ export function registerAgentIpc(assertTrusted: (event: Electron.IpcMainInvokeEv
     approvals.get(approvalId)?.resolve(decision);
   });
 }
+
+export function shutdownAgent() {
+  for (const session of sessions.values()) session.controller?.abort("Browser is shutting down");
+  for (const approval of approvals.values()) approval.resolve("deny");
+  approvals.clear();
+  sessions.clear();
+}
