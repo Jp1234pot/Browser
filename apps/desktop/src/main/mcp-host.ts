@@ -10,6 +10,8 @@ type Transport = StdioClientTransport | StreamableHTTPClientTransport;
 type Entry = { config: McpServerConfig; client?: Client; transport?: Transport; state: McpServerState; generation: number; retry?: NodeJS.Timeout; retries: number; closing: boolean };
 const entries = new Map<string, Entry>();
 const toolCalls = new Map<string, AbortController>();
+const childPids = new Map<string, number>();
+process.on("exit", () => { for (const pid of childPids.values()) { try { process.kill(pid, "SIGKILL"); } catch {} } });
 let configPath = "";
 let surfaces: () => Electron.WebContents[] = () => [];
 let writes = Promise.resolve();
@@ -134,6 +136,7 @@ async function connect(entry: Entry, retrying = false) {
       }
     };
     await timeout(client.connect(transport), CONNECT_TIMEOUT, "MCP connect");
+    if (transport instanceof StdioClientTransport && transport.pid) childPids.set(entry.config.id, transport.pid);
     if (entry.generation !== generation) return void client.close().catch(() => undefined);
     const primitives = await timeout(discover(client, entry.config.id), CONNECT_TIMEOUT, "MCP discovery");
     if (entry.generation !== generation) return;
