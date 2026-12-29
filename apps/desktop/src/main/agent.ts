@@ -80,7 +80,7 @@ function toolBindings(): ToolBinding[] {
       bindings.push({
         modelName, serverId: server.id, name: primitive.name, domain: getMcpToolDomain(server.id),
         annotations: primitive.annotations, schema: primitive.inputSchema ?? { type: "object", properties: {} },
-        description: primitive.description ?? primitive.title
+        description: `[MCP server: ${server.name}] ${primitive.description ?? primitive.title ?? primitive.name}`
       });
     }
   }
