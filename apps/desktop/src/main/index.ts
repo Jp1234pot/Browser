@@ -31,6 +31,7 @@ function normalizeInput(input: string): string {
 
 function assertTrustedShell(event: Electron.IpcMainInvokeEvent): void {
   if (!trustedShellIds.has(event.sender.id)) throw new Error("IPC sender is not a trusted application surface");
+  if (event.senderFrame !== event.sender.mainFrame) throw new Error("IPC is restricted to the top-level application frame");
   const frameUrl = event.senderFrame?.url;
   if (!frameUrl) throw new Error("IPC sender frame is unavailable");
   try {
