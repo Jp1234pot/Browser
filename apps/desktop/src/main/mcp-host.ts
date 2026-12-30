@@ -501,6 +501,9 @@ export function registerMcpIpc(assertTrusted: (event: Electron.IpcMainInvokeEven
     try {
       const result = await callMcpTool(id, name, args, controller.signal, undefined, requestId);
       return { result, durationMs: Date.now() - started };
+    } catch (error) {
+      if (error instanceof McpToolCallError) throw new Error(JSON.stringify({ code: error.code, message: error.message }));
+      throw error;
     } finally { toolCalls.delete(requestId); }
   });
   ipcMain.handle(IPC.mcpApprovalResolve, (event, approvalId: string, decision: ApprovalDecision) => {
