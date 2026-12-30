@@ -108,14 +108,44 @@ export function buildMcpProcessLaunch(input: {
   } else if (platform === "darwin") {
     const sandboxExec = input.executables?.sandboxExec;
     if (sandboxExec && !input.allowUnsandboxed) {
-      const profile = "(version 1) (deny default) (allow process*) (allow file-read*) (allow file-write* (subpath \"/tmp\") (subpath \"/private/tmp\")) (allow sysctl-read)";
+      if (!existsSync(cwd)) throw new Error("macOS MCP working directory does not exist.");
+      const workspaceRoot = resolve(cwd);
+      const standardRoots = ["/usr", "/bin", "/sbin", "/System", "/Library/Frameworks", "/usr/local", "/opt/homebrew"];
+      const within = (value: string, root: string) => value === root || value.startsWith(root.endsWith("/") ? root : root + "/");
+      const homeRoot = env.HOME ? resolve(env.HOME) : undefined;
+      if (workspaceRoot === "/" || workspaceRoot === homeRoot || workspaceRoot === "/Users" || within(workspaceRoot, "/Users")) throw new Error("macOS stdio MCP requires a narrow working directory; do not use the filesystem root or home directory.");
+      const commandCandidate = isAbsolute(command) ? command : command.includes("/") ? resolve(cwd, command) : findExecutable(command, env, "darwin");
+      if (!commandCandidate || !existsSync(commandCandidate)) throw new Error("macOS MCP command could not be resolved to an executable inside the sandbox.");
+      const commandPath = realpathSync(commandCandidate);
+      const nodeRuntimeRoot = (value: string) => {
+        for (const marker of ["/.nvm/versions/node/", "/.volta/tools/image/node/", "/.local/share/mise/installs/node/"]) {
+          const index = value.indexOf(marker);
+          if (index >= 0) return value.slice(0, index + marker.length) + value.slice(index + marker.length).split("/")[0];
+        }
+        return undefined;
+      };
+      const runtimeCandidates = [...(input.runtimePaths ?? [process.execPath, input.egressBridgePath]).filter(path => path && existsSync(path)).map(path => realpathSync(path)).filter(path => !standardRoots.some(root => within(path, root)) && !within(path, workspaceRoot)).map(path => dirname(path)), ...(input.runtimeDirectories ?? []).filter(path => existsSync(path)).map(path => realpathSync(path)).filter(path => !standardRoots.some(root => within(path, root)) && !within(path, workspaceRoot))];
+      const nodeRoot = nodeRuntimeRoot(commandPath);
+      if (nodeRoot && !runtimeCandidates.includes(nodeRoot)) runtimeCandidates.push(nodeRoot);
+      const runtimeDirs = [...new Set(runtimeCandidates)];
+      const commandMounted = standardRoots.some(root => within(commandPath, root)) || within(commandPath, workspaceRoot) || runtimeDirs.some(root => within(commandPath, root));
+      if (!commandMounted) throw new Error("macOS MCP command is outside the mounted system/runtime and selected working directory.");
+      const mapPath = (value: string) => {
+        const mount = runtimeDirs.find(root => within(value, root));
+        return mount ? mount + value.slice(mount.length) : value;
+      };
+      const browserCacheSource = input.runtimeDirectories?.[0] && existsSync(input.runtimeDirectories[0]) ? realpathSync(input.runtimeDirectories[0]) : undefined;
+      const browserCacheTarget = browserCacheSource ? mapPath(browserCacheSource) : "/tmp/mcp-home/.cache/ms-playwright";
+      const readablePaths = [...new Set([...standardRoots, "/etc", "/private/etc", "/private/var/db/dyld", "/dev", workspaceRoot, ...runtimeDirs])];
+      const escapeProfile = (value: string) => value.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
+      const profile = "(version 1) (deny default) (allow process*) (allow file-read* " + readablePaths.map(value => "(subpath \"" + escapeProfile(value) + "\")").join(" ") + ") (allow file-write* (subpath \"/tmp\") (subpath \"/private/tmp\") (literal \"/dev/null\")) (allow sysctl-read)";
       return {
         command: process.execPath,
-        args: [proxyPath, sandboxExec, "-p", profile, "/bin/sh", "-c", "ulimit -t 120 -n 64 -f 102400; exec \"$@\"", "mcp-sandbox", command, ...args],
-        env: { ...proxyEnv, HOME: "/tmp", TMPDIR: "/tmp" },
+        args: [proxyPath, sandboxExec, "-p", profile, "/bin/sh", "-c", "mkdir -p /tmp/mcp-home && ulimit -n 1024 -f 102400 && exec \"$@\"", "mcp-sandbox", commandPath, ...args],
+        env: { ...proxyEnv, HOME: "/tmp/mcp-home", TMPDIR: "/tmp", PLAYWRIGHT_BROWSERS_PATH: browserCacheTarget },
         cwd,
         sandboxed: true,
-        isolation: "sandbox-exec: read-only filesystem, temporary-directory writes, network denied, CPU/file-size/file-descriptor limits"
+        isolation: "sandbox-exec: deny-by-default filesystem access, selected workspace and runtime reads, temporary writes, network denied, file-size and descriptor limits"
       };
     }
     if (!input.allowUnsandboxed) throw new Error("macOS stdio MCP isolation requires sandbox-exec. This runtime is unavailable; explicitly set BROWSER_MCP_ALLOW_UNSANDBOXED_STDIO=1 to accept an unsandboxed server.");
