@@ -9,7 +9,10 @@ function safeMcpPreview(value: unknown, key = "", depth = 0): unknown {
   if (value == null || typeof value === "number" || typeof value === "boolean") return value;
   if (depth >= 4) return "[nested value omitted]";
   if (Array.isArray(value)) return value.slice(0, 16).map(item => safeMcpPreview(item, key, depth + 1));
-  if (typeof value === "object") {\n    const entries: [string, unknown][] = Object.entries(value as Record<string, unknown>).slice(0, 32).map(([name, item]): [string, unknown] => [name, safeMcpPreview(item, name, depth + 1)]);\n    return Object.fromEntries(entries);\n  }
+  if (typeof value === "object") {
+    const entries: [string, unknown][] = Object.entries(value as Record<string, unknown>).slice(0, 32).map(([name, item]): [string, unknown] => [name, safeMcpPreview(item, name, depth + 1)]);
+    return Object.fromEntries(entries);
+  }
   return String(value).slice(0, 1200);
 }
 export default function McpManager() {
