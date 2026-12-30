@@ -47,7 +47,7 @@ export async function initializeStore() {
   let bytes: Uint8Array | undefined;
   if (existsSync(filePath)) {
     try { bytes = new Uint8Array(readFileSync(filePath)); }
-    catch { bytes = undefined; }
+    catch (error) { throw error; }
   }
   try {
     db = bytes ? new SQL.Database(bytes) : new SQL.Database();
