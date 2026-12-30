@@ -56,7 +56,7 @@ async function handle(socket: Socket, allowlist: string[]) {
     const match = /^(CONNECT) ([^ ]+) HTTP\/1\.[01]$/i.exec(lines[0]) ?? /^([A-Z]+) (https?:\/\/[^ ]+) HTTP\/1\.[01]$/i.exec(lines[0]);
     if (!match) return reject(socket, 400, "Bad Request");
     const isConnect = match[1].toUpperCase() === "CONNECT";
-    const target = isConnect ? parseAuthority(match[2]) : (() => {
+    const target: { host: string; port: number; path?: string } = isConnect ? parseAuthority(match[2]) : (() => {
       const url = new URL(match[2]);
       if (url.protocol !== "http:" || url.username || url.password) throw new Error("Only absolute HTTP proxy requests are accepted");
       return { host: url.hostname, port: Number(url.port || 80), path: url.pathname + url.search };
@@ -73,7 +73,7 @@ async function handle(socket: Socket, allowlist: string[]) {
     } else {
       const requestLines = lines.slice(1).filter(Boolean).filter(line => !/^(?:proxy-authorization|proxy-connection|host):/i.test(line));
       const hostHeader = "Host: " + target.host + (target.port === 80 ? "" : ":" + target.port);
-      const output = [match[1] + " " + target.path + " HTTP/1.1", hostHeader, ...requestLines, "", ""].join("\r\n");
+      const output = [match[1] + " " + (target.path ?? "/") + " HTTP/1.1", hostHeader, ...requestLines, "", ""].join("\r\n");
       upstream.write(output);
       if (rest.length) upstream.write(rest);
       socket.pipe(upstream); upstream.pipe(socket);
