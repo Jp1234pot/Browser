@@ -2,7 +2,6 @@ import { lookup } from "node:dns/promises";
 import { request as httpRequest } from "node:http";
 import { request as httpsRequest } from "node:https";
 import { isIP } from "node:net";
-import { Readable } from "node:stream";
 import { checkServerIdentity } from "node:tls";
 import { isPublicEgressAddress } from "./mcp-egress.ts";
 
@@ -61,6 +60,7 @@ function boundedResponseStream(incoming: import("node:http").IncomingMessage) {
         controller.enqueue(new Uint8Array(chunk));
       });
       incoming.once("end", () => { if (!failed) controller.close(); });
+      incoming.once("aborted", () => { if (!failed) { failed = true; controller.error(new TypeError("MCP HTTP response ended before completion.")); } });
       incoming.once("error", error => { if (!failed) { failed = true; controller.error(error); } });
     },
     cancel() { incoming.destroy(); }
