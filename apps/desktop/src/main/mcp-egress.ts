@@ -14,7 +14,7 @@ export function isPublicEgressAddress(address: string) {
 }
 function permitted(host: string, allowlist: string[]) {
   return allowlist.some(rule => {
-    const value = rule.trim().toLowerCase().replace(/^https?:\\/\\//, "").replace(/\\/$/, "");
+    const value = rule.trim().toLowerCase().replace(/^https?:\/\//, "").replace(/\/$/, "");
     if (value.startsWith("*.")) return host.endsWith(value.slice(1)) && host !== value.slice(2);
     return host === value || host === value.split(":")[0];
   });
