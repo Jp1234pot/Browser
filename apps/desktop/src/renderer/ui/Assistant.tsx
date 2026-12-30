@@ -103,6 +103,8 @@ export default function Assistant() {
         setItems(current => [...current, { id: event.approvalId, kind: "approval", call: event.call, domain: event.domain, text: event.reason, approvalId: event.approvalId, pending: true }]);
       } else if (event.type === "mcp-approval") {
         setItems(current => [...current, { id: event.approvalId, kind: "approval", mcpApprovalId: event.approvalId, mcpToolName: event.toolName, domain: event.targetOrigin ?? "MCP server", targetUrl: event.targetUrl, text: event.reason, allowSession: event.allowSession, pending: true }]);
+      } else if (event.type === "mcp-approval-ended") {
+        setItems(current => current.map(item => item.id === event.approvalId ? { ...item, pending: false, status: event.code === "MCP_APPROVAL_TIMEOUT" ? "Timed out" : "Cancelled", error: event.message } : item));
       } else if (event.type === "tool-result") {
         setItems(current => current.map(item => item.id === event.callId ? { ...item, status: event.error ? "Failed" : "Completed", result: pretty(event.result), error: event.error, durationMs: event.durationMs } : item));
       } else if (event.type === "done") {
