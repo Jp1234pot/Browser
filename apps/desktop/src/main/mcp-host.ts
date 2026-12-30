@@ -253,7 +253,11 @@ async function close(entry: Entry) {
     pid,
     client ? () => timeout(client.close(), 4000, "MCP shutdown") : undefined,
     (childPid, signal) => process.kill(childPid, signal),
-    ms => new Promise(resolve => setTimeout(resolve, ms))
+    ms => new Promise(resolve => setTimeout(resolve, ms)),
+    childPid => {
+      try { process.kill(childPid, 0); return true; }
+      catch (error) { return error && typeof error === "object" && "code" in error && error.code === "EPERM"; }
+    }
   );
   if (pid) childPids.delete(entry.config.id);
   entry.closing = false;
