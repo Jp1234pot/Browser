@@ -4,6 +4,7 @@ import type { Session, WebContents } from "electron";
 import { buildMutationEvidence, type MutationEvidence, type MutationSnapshot } from "./browser-mutation.ts";
 
 type ActivePage = { state: BrowserTab; webContents: WebContents; session: Session };
+type BrowserMutationResult = { __browserMutation: true; value: unknown; evidence?: MutationEvidence; captureError?: string };
 let getActivePage: (tabId?: string) => ActivePage | undefined = () => undefined;
 let createAgentPage: (url: string) => Promise<string> = async () => { throw new Error("Agent browser isolation is unavailable."); };
 let closeAgentPage: (tabId: string) => Promise<void> = async () => undefined;
