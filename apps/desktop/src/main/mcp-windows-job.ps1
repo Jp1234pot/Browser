@@ -154,7 +154,9 @@ Add-Type -TypeDefinition $source -Language CSharp
 if ($Bootstrap) {
   while (-not [System.IO.File]::Exists($GatePath)) { Start-Sleep -Milliseconds 10 }
   $parts = [System.IO.File]::ReadAllLines($SpecPath) | ForEach-Object { [System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($_)) }
-  [string[]]$targetArgs = @()\n  if ($parts.Length -gt 2) { $targetArgs = [string[]]$parts[2..($parts.Length - 1)] }\n  $code = [BrowserMcpJobRunner]::RunTarget($parts[0], $targetArgs, $parts[1])
+  [string[]]$targetArgs = @()
+  if ($parts.Length -gt 2) { $targetArgs = [string[]]$parts[2..($parts.Length - 1)] }
+  $code = [BrowserMcpJobRunner]::RunTarget($parts[0], $targetArgs, $parts[1])
 } else {
   $code = [BrowserMcpJobRunner]::Run($Command, [string[]]$args, $WorkingDirectory, $PSCommandPath)
 }
