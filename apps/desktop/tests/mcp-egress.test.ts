@@ -74,3 +74,16 @@ test("MCP egress rejects an allowlisted hostname that resolves to loopback", { t
     await rm(directory, { recursive: true, force: true });
   }
 });
+
+test("TLS SNI parser safely rejects malformed and truncated records", () => {
+  for (let length = 0; length < 512; length++) {
+    const data = Buffer.alloc(length);
+    for (let index = 0; index < length; index++) data[index] = (index * 73 + length * 19) & 255;
+    assert.doesNotThrow(() => extractTlsServerName(data));
+  }
+  for (const data of [
+    Buffer.from([22, 3, 1, 0, 4, 1, 0, 0, 0]),
+    Buffer.from([22, 3, 1, 0, 8, 1, 255, 255, 255, 0, 0, 0, 0]),
+    Buffer.from([22, 3, 1, 0, 4, 1, 0, 0, 0])
+  ]) assert.equal(extractTlsServerName(data), null);
+});
