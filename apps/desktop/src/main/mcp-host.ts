@@ -4,7 +4,7 @@ import { chmod, mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
-import { IPC, McpPrimitive, McpServerConfig, McpServerState } from "@browser/shared";
+import { IPC, McpApprovalRequest, McpPrimitive, McpRiskKind, McpServerConfig, McpServerState, McpServerStatus, McpToolSummary } from "@browser/shared";
 import { isMcpToolEnabled, setMcpToolEnabled } from "./store";
 import { getActiveBrowserPageUrl } from "./browser-tools";
 
@@ -23,7 +23,7 @@ let writes = Promise.resolve();
 const CONNECT_TIMEOUT = 15000;
 const CALL_TIMEOUT = 60000;
 type ApprovalDecision = "once" | "allow" | "deny";
-type RiskKind = "read" | "write" | "code" | "file" | "auth" | "form";
+type RiskKind = McpRiskKind;
 type PendingMcpApproval = { resolve: (decision: ApprovalDecision) => void; timer: NodeJS.Timeout; signal?: AbortSignal; abort?: () => void };
 const pendingApprovals = new Map<string, PendingMcpApproval>();
 const sessionGrants = new Set<string>();
@@ -73,10 +73,39 @@ function classifyRisk(name: string, annotations?: McpPrimitive["annotations"]): 
 }
 function riskRequiresPrompt(risk: RiskKind) { return risk !== "read"; }
 function approvalScope(origin: string, risk: RiskKind) { return origin + "|" + risk; }
-function requestMcpApproval(input: { serverId: string; toolName: string; targetUrl?: string; targetOrigin?: string; risk: RiskKind; reason: string; allowSession: boolean }, signal?: AbortSignal): Promise<ApprovalDecision> {
+function safeApprovalValue(value: unknown, key = "", depth = 0): unknown {
+  if (/(token|secret|password|api[-_]?key|authorization|cookie|credential|session)/i.test(key)) return "[redacted]";
+  if (typeof value === "string") return value.length > 240 ? value.slice(0, 240) + "…[truncated]" : value;
+  if (value == null || typeof value === "number" || typeof value === "boolean") return value;
+  if (depth >= 4) return "[nested value omitted]";
+  if (Array.isArray(value)) return value.slice(0, 8).map(item => safeApprovalValue(item, key, depth + 1)).concat(value.length > 8 ? ["…[items omitted]"] : []);
+  if (typeof value === "object") {
+    const entries = Object.entries(value as Record<string, unknown>).slice(0, 24).map(([childKey, child]) => [childKey, safeApprovalValue(child, childKey, depth + 1)]);
+    if (Object.keys(value as object).length > 24) entries.push(["…", "[fields omitted]"]);
+    return Object.fromEntries(entries);
+  }
+  return String(value).slice(0, 120);
+}
+function approvalUrl(value?: string) {
+  if (!value) return undefined;
+  try {
+    const url = new URL(value);
+    for (const key of [...url.searchParams.keys()]) if (/(token|secret|password|key|auth|session|code)/i.test(key)) url.searchParams.set(key, "[redacted]");
+    url.username = "";
+    url.password = "";
+    return url.toString().slice(0, 1000);
+  } catch { return undefined; }
+}
+function approvalArguments(args: Record<string, unknown>) {
+  try {
+    const value = JSON.stringify(safeApprovalValue(args));
+    return value.length > 4096 ? value.slice(0, 4096) + "…[truncated]" : value;
+  } catch { return "[arguments unavailable]"; }
+}
+function requestMcpApproval(input: { serverId: string; toolName: string; targetUrl?: string; targetOrigin?: string; risk: RiskKind; reason: string; allowSession: boolean; argumentsPreview: string; callId?: string }, signal?: AbortSignal): Promise<ApprovalDecision> {
   const approvalId = randomUUID();
-  const display = { ...input, targetUrl: undefined };
-  for (const contents of surfaces()) if (!contents.isDestroyed()) contents.send(IPC.agentEvent, { type: "mcp-approval", approvalId, ...display });
+  const request: McpApprovalRequest = { ...input, approvalId, targetUrl: approvalUrl(input.targetUrl), expiresAt: Date.now() + 55000 };
+  for (const contents of surfaces()) if (!contents.isDestroyed()) contents.send(IPC.mcpApprovalRequest, request);
   return new Promise((resolve, reject) => {
     const finish = (decision: ApprovalDecision) => {
       const pending = pendingApprovals.get(approvalId);
@@ -91,14 +120,14 @@ function requestMcpApproval(input: { serverId: string; toolName: string; targetU
       if (pending?.signal && pending.abort) pending.signal.removeEventListener("abort", pending.abort);
       pendingApprovals.delete(approvalId);
       const message = "Approval timed out. The tool was not executed.";
-      for (const contents of surfaces()) if (!contents.isDestroyed()) contents.send(IPC.agentEvent, { type: "mcp-approval-ended", approvalId, code: "MCP_APPROVAL_TIMEOUT", message });
+      
       reject(new McpToolCallError("MCP_APPROVAL_TIMEOUT", message));
     }, 55000);
     const abort = () => {
       pendingApprovals.delete(approvalId);
       clearTimeout(timer);
       const message = "Approval was cancelled. The tool was not executed.";
-      for (const contents of surfaces()) if (!contents.isDestroyed()) contents.send(IPC.agentEvent, { type: "mcp-approval-ended", approvalId, code: "MCP_APPROVAL_CANCELLED", message });
+      
       reject(new McpToolCallError("MCP_APPROVAL_CANCELLED", message));
     };
     pendingApprovals.set(approvalId, { resolve: finish, timer, signal, abort });
@@ -106,7 +135,7 @@ function requestMcpApproval(input: { serverId: string; toolName: string; targetU
     if (signal?.aborted) abort();
   });
 }
-async function authorizeMcpCall(entry: Entry, name: string, args: Record<string, unknown>, primitive: McpPrimitive, signal?: AbortSignal, contextUrl?: string) {
+async function authorizeMcpCall(entry: Entry, name: string, args: Record<string, unknown>, primitive: McpPrimitive, signal?: AbortSignal, contextUrl?: string, callId?: string) {
   const fallback = contextUrl ?? getActiveBrowserPageUrl() ?? (entry.config.transport === "http" ? entry.config.url : undefined);
   const targetUrls = extractTargets(args, fallback);
   const targetUrl = targetUrls[0];
@@ -128,7 +157,7 @@ async function authorizeMcpCall(entry: Entry, name: string, args: Record<string,
     risk === "form" ? "This tool can submit or send form data." :
     outsideAllowlist ? "The target is outside the configured MCP domain allowlist." :
     "This tool can modify a page or external state.";
-  const decision = await requestMcpApproval({ serverId: entry.config.id, toolName: name, targetUrl, targetOrigin, risk, reason, allowSession: sessionEligible }, signal);
+  const decision = await requestMcpApproval({ serverId: entry.config.id, toolName: name, targetUrl, targetOrigin, risk, reason, allowSession: sessionEligible, argumentsPreview: approvalArguments(args), callId }, signal);
   if (decision === "deny") throw new McpToolCallError("MCP_APPROVAL_DENIED", "The user denied this MCP tool call.");
   if (decision === "allow" && sessionEligible && grantKey) sessionGrants.add(grantKey);
 }
@@ -326,7 +355,7 @@ async function connect(entry: Entry, retrying = false) {
     schedule(entry);
   }
 }
-export async function callMcpTool(serverId: string, name: string, args: Record<string, unknown>, signal?: AbortSignal, contextUrl?: string) {
+export async function callMcpTool(serverId: string, name: string, args: Record<string, unknown>, signal?: AbortSignal, contextUrl?: string, callId?: string) {
   const entry = requireEntry(serverId);
   if (!args || typeof args !== "object" || Array.isArray(args) || JSON.stringify(args).length > 64000) throw new McpToolCallError("MCP_INVALID_ARGUMENTS", "MCP tool arguments are invalid or exceed the 64 KB limit.");
   if (entry.state.status !== "connected" || !entry.client) throw new McpToolCallError("MCP_UNAVAILABLE", "MCP server is not connected.");
@@ -336,7 +365,7 @@ export async function callMcpTool(serverId: string, name: string, args: Record<s
   if (!isMcpToolEnabled(serverId, name)) throw new McpToolCallError("MCP_CONSENT_REVOKED", "This MCP tool is not enabled. Opt in through MCP Manager first.");
   if (signal?.aborted) throw new McpToolCallError("MCP_CALL_CANCELLED", "The MCP tool call was cancelled.");
   try {
-    await authorizeMcpCall(entry, name, args, primitive, signal, contextUrl);
+    await authorizeMcpCall(entry, name, args, primitive, signal, contextUrl, callId);
     if (signal?.aborted) throw new McpToolCallError("MCP_CALL_CANCELLED", "The MCP tool call was cancelled.");
     if (entry.state.status !== "connected" || entry.client !== client) throw new McpToolCallError("MCP_SERVER_CHANGED", "The MCP server changed while approval was pending. Request the action again.");
     if (!isMcpToolEnabled(serverId, name)) throw new McpToolCallError("MCP_CONSENT_REVOKED", "MCP tool consent changed before dispatch.");
@@ -392,6 +421,18 @@ export async function initializeMcpHost() {
 export function registerMcpIpc(assertTrusted: (event: Electron.IpcMainInvokeEvent) => void, getSurfaces: () => Electron.WebContents[]) {
   surfaces = getSurfaces;
   ipcMain.handle(IPC.mcpList, event => { assertTrusted(event); return snapshot(); });
+  ipcMain.handle(IPC.mcpListTools, (event, serverId?: string): McpToolSummary[] => {
+    assertTrusted(event);
+    if (serverId !== undefined && (typeof serverId !== "string" || !entries.has(serverId))) throw new Error("Unknown MCP server");
+    return snapshot().filter(server => !serverId || server.id === serverId).flatMap(server => server.primitives.filter(item => item.kind === "tool").map(item => ({
+      serverId: server.id, name: item.name, enabled: item.enabled === true,
+      risk: classifyRisk(item.name, item.annotations), description: item.description?.slice(0, 500)
+    })));
+  });
+  ipcMain.handle(IPC.mcpServerStatus, (event): McpServerStatus[] => {
+    assertTrusted(event);
+    return snapshot().map(server => ({ id: server.id, name: server.name, status: server.status, enabled: server.enabled, error: server.error?.slice(0, 500) }));
+  });
   ipcMain.handle(IPC.mcpAdd, async (event, input: Omit<McpServerConfig, "id">) => {
     assertTrusted(event);
     if (!input || typeof input !== "object" || JSON.stringify(input).length > 64000) throw new Error("Invalid or oversized MCP configuration");
@@ -454,11 +495,11 @@ export function registerMcpIpc(assertTrusted: (event: Electron.IpcMainInvokeEven
     toolCalls.set(requestId, controller);
     const started = Date.now();
     try {
-      const result = await callMcpTool(id, name, args, controller.signal);
+      const result = await callMcpTool(id, name, args, controller.signal, undefined, requestId);
       return { result, durationMs: Date.now() - started };
     } finally { toolCalls.delete(requestId); }
   });
-  ipcMain.handle(IPC.mcpApprove, (event, approvalId: string, decision: ApprovalDecision) => {
+  ipcMain.handle(IPC.mcpApprovalResolve, (event, approvalId: string, decision: ApprovalDecision) => {
     assertTrusted(event);
     if (typeof approvalId !== "string" || !["once", "allow", "deny"].includes(decision)) throw new Error("Invalid MCP approval decision");
     pendingApprovals.get(approvalId)?.resolve(decision);
