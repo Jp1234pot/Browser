@@ -11,8 +11,9 @@ test("repairs interrupted OpenAI tool calls before the next user message", () =>
   ];
   repairToolHistory(messages);
   assert.deepEqual(messages[2], { role: "tool", tool_call_id: "a", content: "done" });
-  assert.equal(messages[3].role, "tool");
-  assert.equal(messages[3].tool_call_id, "b");
+  const interrupted = messages[3] as { role: string; tool_call_id?: string };
+  assert.equal(interrupted.role, "tool");
+  assert.equal(interrupted.tool_call_id, "b");
   assert.equal(messages[4].role, "user");
 });
 
@@ -23,9 +24,10 @@ test("repairs interrupted Anthropic tool uses with an error result", () => {
   ];
   repairToolHistory(messages);
   assert.equal(messages.length, 3);
-  assert.equal(messages[2].content[0].type, "tool_result");
-  assert.equal(messages[2].content[0].tool_use_id, "tool-1");
-  assert.equal(messages[2].content[0].is_error, true);
+  const result = messages[2] as { content: Array<Record<string, unknown>> };
+  assert.equal(result.content[0].type, "tool_result");
+  assert.equal(result.content[0].tool_use_id, "tool-1");
+  assert.equal(result.content[0].is_error, true);
 });
 
 test("preserves complete tool-call groups when trimming history", () => {
