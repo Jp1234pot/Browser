@@ -348,7 +348,7 @@ async function connect(entry: Entry, retrying = false) {
     const client = new Client({ name: "Browser", version: app.getVersion() || "0.1.0" });
     let egressSocketPath: string | undefined;
     if (entry.config.transport === "stdio" && process.platform === "linux") {
-      const socketPath = join(app.getPath("userData"), "mcp-egress-" + entry.config.id.replace(/[^a-zA-Z0-9_-]/g, "_") + "-" + randomUUID() + ".sock");
+      const socketPath = join("/var/tmp", "bmcp-" + randomUUID() + ".sock");
       const allowlist = domainRules("BROWSER_MCP_EGRESS_ALLOWLIST");
       const broker = new McpEgressBroker(socketPath, allowlist.length ? allowlist : domainRules("BROWSER_MCP_DOMAIN_ALLOWLIST"));
       egressSocketPath = await broker.start();
