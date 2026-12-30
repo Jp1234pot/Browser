@@ -5,7 +5,7 @@ import { chmod, mkdir, unlink } from "node:fs/promises";
 import { dirname } from "node:path";
 import { matchesDomain } from "./mcp-policy";
 
-const PRIVATE_V4 = /^(?:0\.|10\.|127\.|169\.254\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.|100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.|198\.(?:18|19)\.)/;
+const PRIVATE_V4 = /^(?:0\\.|10\\.|127\\.|169\\.254\\.|192\\.0\\.(?:0|2)\\.|192\\.168\\.|172\\.(?:1[6-9]|2\\d|3[01])\\.|100\\.(?:6[4-9]|[7-9]\\d|1[01]\\d|12[0-7])\\.|198\\.(?:18|19)\\.|198\\.51\\.100\\.|203\\.0\\.113\\.|22[4-9]\\.|23\\d\\.|24\\d\\.|25[0-5]\\.)/;
 export function isPublicEgressAddress(address: string) {
   if (isIP(address) === 4) return !PRIVATE_V4.test(address) && address !== "255.255.255.255";
   if (isIP(address) !== 6) return false;
@@ -31,6 +31,7 @@ function reject(socket: Socket, status: number, message: string) {
   socket.end("HTTP/1.1 " + status + " " + message + "\r\nConnection: close\r\nContent-Length: 0\r\n\r\n");
 }
 async function handle(socket: Socket, allowlist: string[]) {
+  socket.on("error", () => socket.destroy());
   socket.setTimeout(15000, () => socket.destroy());
   let buffer = Buffer.alloc(0);
   const onData = (chunk: Buffer) => { buffer = Buffer.concat([buffer, chunk]); };
@@ -60,6 +61,7 @@ async function handle(socket: Socket, allowlist: string[]) {
     if (target.port !== 80 && target.port !== 443) throw new Error("Egress is restricted to TCP ports 80 and 443");
     const resolved = await resolvePublic(target.host, allowlist);
     const upstream = netConnect({ host: resolved.address, port: target.port });
+    upstream.on("error", () => socket.destroy());
     await new Promise<void>((resolve, rejectPromise) => { upstream.once("connect", resolve); upstream.once("error", rejectPromise); });
     if (isConnect) {
       socket.write("HTTP/1.1 200 Connection Established\r\n\r\n");
