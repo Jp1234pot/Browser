@@ -1,5 +1,6 @@
 import type { BrowserTab } from "@browser/shared";
 import type { WebContents } from "electron";
+import { extractReadableContent, extractStructuredData } from "./research-engine.ts";
 
 type Page = { state: BrowserTab; webContents: WebContents };
 type Host = {
@@ -29,6 +30,9 @@ const targetRequired: string[] = [];
 const targetSchema = (extra: Record<string, unknown>, required: string[] = targetRequired) => ({ type: "object", properties: { ...target, ...extra }, required, additionalProperties: false, anyOf: [{ type: "object", required: ["refId"] }, { type: "object", required: ["selector"] }, { type: "object", required: ["role", "name"] }, { type: "object", required: ["text"] }] });
 
 export const nativeBrowserTools = [
+  { name: "browser_search", description: "Search the web using the isolated Agent browser tab. Results retain their source URLs and snippets.", input_schema: schema({ query: { type: "string", minLength: 1, maxLength: 2000 } }, ["query"]), annotations: { readOnlyHint: false, destructiveHint: false } },
+  { name: "browser_extract_page", description: "Extract readable article content, headings, links, tables and metadata from the selected page with source URL provenance.", input_schema: schema({ maxChars: { type: "integer", minimum: 500, maximum: 100000 } }), annotations: { readOnlyHint: true, destructiveHint: false } },
+  { name: "extract_structured_data", description: "Validate caller-provided structured data against a strict JSON schema and attach citation URLs and evidence snippets. Supply values mapped from extracted page evidence.", input_schema: schema({ schema: { type: "object" }, data: {}, citations: { type: "array", maxItems: 200, items: { type: "object", properties: { id: { type: "string", minLength: 1, maxLength: 100 }, url: { type: "string", minLength: 8, maxLength: 8192 }, snippet: { type: "string", minLength: 1, maxLength: 2000 } }, required: ["id", "url", "snippet"], additionalProperties: false } } }, ["schema", "data", "citations"]), annotations: { readOnlyHint: true, destructiveHint: false } },
   { name: "browser_navigate", description: "Navigate the selected Agent tab, record redirects, and classify navigation failures. Only HTTP and HTTPS are allowed.", input_schema: schema({ url: { type: "string", minLength: 8, maxLength: 8192 } }, ["url"]), annotations: { readOnlyHint: false, destructiveHint: false } },
   { name: "browser_click", description: "Click a page element using a document ref, then CSS, role/name, or text fallback. Repeated submit clicks are guarded.", input_schema: targetSchema({}), annotations: { readOnlyHint: false, destructiveHint: false } },
   { name: "browser_fill", description: "Fill an editable control using a document ref, then CSS, role/name, or text fallback.", input_schema: targetSchema({ value: { type: "string", maxLength: 20000 } }, ["value"]), annotations: { readOnlyHint: false, destructiveHint: false } },
@@ -328,6 +332,60 @@ export async function callNativeBrowserTool(name: string, args: Record<string, u
   if (name === "browser_click" || name === "browser_fill") {
     const resolved = await resolveElement(page, args);
     return resolved.frame.executeJavaScript(`(() => { const {el}=${resolveScript(args)}; ${name === "browser_click" ? `const form=el.closest("form"), submit=el.matches("button[type=submit],input[type=submit]") || (el.tagName==="BUTTON" && (!el.getAttribute("type") || el.getAttribute("type")==="submit")); if(submit) { const state=window.__browserSubmitGuard || (window.__browserSubmitGuard=new WeakMap()); const now=Date.now(),last=state.get(form || el) || 0; if(now-last<1800) throw new Error("DUPLICATE_SUBMIT_GUARDED: A repeated submit was blocked."); state.set(form || el,now); } el.scrollIntoView({block:"center"}); el.click(); return {clicked:true,tag:el.tagName,text:String(el.innerText || el.getAttribute("aria-label") || "").slice(0,300)};` : `if(!(el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || el.isContentEditable)) throw new Error("Target is not editable."); const value=${js(String(args.value ?? ""))}; el.focus(); if(el.isContentEditable) el.textContent=value; else { const setter=Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el),"value")?.set; setter?.call(el,value); } el.dispatchEvent(new Event("input",{bubbles:true})); el.dispatchEvent(new Event("change",{bubbles:true})); return {filled:true,tag:el.tagName};`} } )()`);
+  }
+  if (name === "browser_search") {
+    const query = String(args.query || "").trim();
+    if (!query || query.length > 2000) throw new Error("Search query must contain 1 to 2000 characters.");
+    const searchUrl = "https://html.duckduckgo.com/html/?q=" + encodeURIComponent(query);
+    await page.webContents.loadURL(searchUrl);
+    const raw = await page.webContents.executeJavaScript(`(() => {
+      const rows = Array.from(document.querySelectorAll(".result, .results .web-result")).slice(0, 30);
+      return rows.map(row => {
+        const link = row.querySelector("a.result__a, a.result-link, h2 a");
+        const snippet = row.querySelector(".result__snippet, .result-snippet");
+        return link ? { title: (link.innerText || link.textContent || "").trim().slice(0,500), url: link.href, snippet: (snippet?.innerText || snippet?.textContent || "").trim().slice(0,2000) } : null;
+      }).filter(Boolean);
+    })()`) as Array<{ title: string; url: string; snippet: string }>;
+    return { query, provider: "browser-tab", results: raw.filter(item => /^https?:\\/\\//i.test(item.url)).slice(0, 30).map(item => ({ ...item, provider: "browser-tab" })) };
+  }
+  if (name === "browser_extract_page") {
+    const maxChars = Math.max(500, Math.min(100000, Number(args.maxChars) || 30000));
+    const raw = await page.webContents.executeJavaScript(`(() => {
+      const clean = value => String(value || "").trim().replace(/\\s+/g, " ").slice(0, 2000);
+      const article = document.querySelector("main article, article, main, [role=main]") || document.body;
+      const textRoot = article.cloneNode(true);
+      textRoot.querySelectorAll("script,style,noscript,nav,footer,header,form,button,[aria-hidden=true]").forEach(node => node.remove());
+      const headings = Array.from(article.querySelectorAll("h1,h2,h3,h4,h5,h6")).slice(0,200).map(node => ({ level: Number(node.tagName.slice(1)), text: clean(node.innerText || node.textContent) }));
+      const links = Array.from(article.querySelectorAll("a[href]")).slice(0,500).map(node => ({ text: clean(node.innerText || node.textContent), url: node.href, rel: node.rel || "" }));
+      const tables = Array.from(article.querySelectorAll("table")).slice(0,100).map(table => ({
+        caption: clean(table.querySelector("caption")?.innerText),
+        headers: Array.from(table.querySelectorAll("thead th")).slice(0,50).map(cell => clean(cell.innerText)),
+        rows: Array.from(table.querySelectorAll("tr")).slice(0,500).map(row => Array.from(row.querySelectorAll("th,td")).slice(0,50).map(cell => clean(cell.innerText)))
+      }));
+      const metadata = {};
+      for (const node of Array.from(document.querySelectorAll("meta[name],meta[property]")).slice(0,100)) {
+        const key = node.getAttribute("name") || node.getAttribute("property");
+        const value = node.getAttribute("content");
+        if (key && value) metadata[key] = clean(value);
+      }
+      return {
+        url: location.href, title: document.title,
+        description: document.querySelector('meta[name="description"]')?.content || "",
+        canonicalUrl: document.querySelector('link[rel="canonical"]')?.href || location.href,
+        language: document.documentElement.lang || "",
+        headings, text: (textRoot.innerText || textRoot.textContent || "").slice(0, ${maxChars}),
+        links, tables, metadata
+      };
+    })()`) as Parameters<typeof extractReadableContent>[0];
+    if (page.webContents.getURL() !== raw.url) throw new Error("Page navigated during extraction; retry on the current page.");
+    return extractReadableContent(raw);
+  }
+  if (name === "extract_structured_data") {
+    return extractStructuredData({
+      schema: args.schema,
+      data: args.data,
+      citations: Array.isArray(args.citations) ? args.citations as Array<{ id: string; url: string; snippet: string }> : []
+    });
   }
   if (name === "browser_snapshot") return snapshot(page, args);
   if (name === "browser_frames") {
