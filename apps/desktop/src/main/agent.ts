@@ -386,7 +386,9 @@ async function runSessionWithCassette(sessionId: string, userMessage: string, ru
     apiSecret = config?.apiKey ?? "";
     if (!config) throw new Error("Configure an LLM provider in Assistant settings before sending a message.");
     const sourceTabId = getActiveBrowserTabId();
-    const sourceUrl = getActiveBrowserPageUrl(sourceTabId) ?? "about:blank";
+    const taskState = await getTaskStore().get(taskId);
+    const savedUrl = taskState?.visitedUrls[taskState.visitedUrls.length - 1];
+    const sourceUrl = savedUrl && /^https?:\/\//i.test(savedUrl) ? savedUrl : getActiveBrowserPageUrl(sourceTabId) ?? "about:blank";
     const safeSourceUrl = safeTaskUrl(sourceUrl) ?? sourceUrl;
     if (/^https?:\/\//i.test(safeSourceUrl)) await getTaskStore().update(taskId, state => { if (!state.visitedUrls.includes(safeSourceUrl)) state.visitedUrls.push(safeSourceUrl); });
     const agentPageId = await createAgentBrowserPage(sourceUrl);
