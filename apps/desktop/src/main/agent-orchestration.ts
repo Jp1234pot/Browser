@@ -79,6 +79,13 @@ export class AgentTaskStore {
     await this.persist(state);
     return structuredClone(state);
   }
+  async resume(taskId: string, sessionId: string, runId: string): Promise<AgentTaskState> {
+    return this.update(taskId, state => {
+      state.sessionId = sessionId;
+      state.runId = runId;
+      state.status = "running";
+    });
+  }
   async update(taskId: string, mutate: (state: AgentTaskState) => void): Promise<AgentTaskState> {
     let result!: AgentTaskState;
     const operation = this.writes.then(async () => {
@@ -86,6 +93,11 @@ export class AgentTaskStore {
       if (!current) throw new Error("Agent task state was not found.");
       const next = structuredClone(current);
       mutate(next);
+      next.planSteps = next.planSteps.slice(-500);
+      next.completedStepIds = [...new Set(next.completedStepIds)].slice(-500);
+      next.visitedUrls = [...new Set(next.visitedUrls)].slice(-500);
+      next.pendingCheckpoints = next.pendingCheckpoints.slice(-100);
+      next.actionFingerprints = [...new Set(next.actionFingerprints)].slice(-500);
       next.updatedAt = Date.now();
       await mkdir(this.directory, { recursive: true, mode: 0o700 });
       await appendFile(this.path(taskId), JSON.stringify(next) + "\n", { mode: 0o600 });
@@ -101,7 +113,7 @@ export class AgentTaskStore {
     return state ? structuredClone(state) : null;
   }
   async recoverInterrupted() {
-    const tasks = await this.list(100);
+    const tasks = await this.list(500);
     for (const task of tasks) if (task.status === "running") await this.update(task.taskId, state => {
       state.status = "interrupted";
       state.lastError = { code: "PROCESS_RESTARTED", message: "The previous process stopped before this task reached a terminal state.", at: Date.now() };
@@ -121,7 +133,7 @@ export class AgentTaskStore {
       for (let index = lines.length - 1; index >= 0; index--) {
         try {
           const value = JSON.parse(lines[index]) as AgentTaskState;
-          if (value.version === 1 && value.taskId === taskId && value.runId === taskId && Array.isArray(value.planSteps) && Array.isArray(value.completedStepIds) && Array.isArray(value.visitedUrls) && Array.isArray(value.pendingCheckpoints)) {
+          if (value.version === 1 && value.taskId === taskId && typeof value.runId === "string" && /^[a-f0-9-]{36}$/i.test(value.runId) && typeof value.sessionId === "string" && Array.isArray(value.planSteps) && Array.isArray(value.completedStepIds) && Array.isArray(value.visitedUrls) && Array.isArray(value.pendingCheckpoints) && Array.isArray(value.actionFingerprints)) {
             this.states.set(taskId, value);
             return value;
           }
