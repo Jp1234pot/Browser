@@ -105,7 +105,6 @@ function approvalArguments(args: Record<string, unknown>) {
 function requestMcpApproval(input: { serverId: string; toolName: string; targetUrl?: string; targetOrigin?: string; risk: RiskKind; reason: string; allowSession: boolean; argumentsPreview: string; callId?: string }, signal?: AbortSignal): Promise<ApprovalDecision> {
   const approvalId = randomUUID();
   const request: McpApprovalRequest = { ...input, approvalId, targetUrl: approvalUrl(input.targetUrl), expiresAt: Date.now() + 55000 };
-  for (const contents of surfaces()) if (!contents.isDestroyed()) contents.send(IPC.mcpApprovalRequest, request);
   return new Promise((resolve, reject) => {
     const finish = (decision: ApprovalDecision) => {
       const pending = pendingApprovals.get(approvalId);
@@ -132,6 +131,7 @@ function requestMcpApproval(input: { serverId: string; toolName: string; targetU
     };
     pendingApprovals.set(approvalId, { resolve: finish, timer, signal, abort });
     signal?.addEventListener("abort", abort, { once: true });
+    for (const contents of surfaces()) if (!contents.isDestroyed()) contents.send(IPC.mcpApprovalRequest, request);
     if (signal?.aborted) abort();
   });
 }
