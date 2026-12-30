@@ -58,7 +58,8 @@ export default function McpManager({ onToolResult }: { onToolResult?: (requestId
     setActiveRequest(requestId); setBusy(true); setError(""); setResult("");
     try {
       const response = await window.browser.mcp.callTool(current.id, toolName, JSON.parse(args), requestId);
-      setResult(JSON.stringify(safeMcpPreview(response), null, 2).slice(0, 12000));
+      const preview = JSON.stringify(safeMcpPreview(response), null, 2) ?? "[result unavailable]";
+      setResult(preview.slice(0, 12000));
       onToolResult?.(requestId, response.result);
     } catch (reason) {
       const message = String(safeMcpPreview(String(reason)));
