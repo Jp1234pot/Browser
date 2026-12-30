@@ -14,6 +14,18 @@ type CassetteRecord = { sequence: number; previousHash: string; hash: string; pa
 const MAX_CASSETTE_BYTES = 16 * 1024 * 1024;
 const MAX_CASSETTE_RECORDS = 20000;
 
+function validPayload(value: unknown): value is CassettePayload {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const payload = value as Record<string, unknown>;
+  if (payload.kind === "event") return !!payload.event && typeof payload.event === "object" && typeof (payload.event as Record<string, unknown>).type === "string";
+  if (payload.kind === "tool-call") return typeof payload.callId === "string" && typeof payload.tool === "string" && typeof payload.origin === "string" && typeof payload.argsHash === "string" && /^[a-f0-9]{64}$/.test(payload.argsHash) && !!payload.arguments && typeof payload.arguments === "object" && !Array.isArray(payload.arguments) && typeof payload.schemaHash === "string" && /^[a-f0-9]{64}$/.test(payload.schemaHash) && (payload.serverId === undefined || typeof payload.serverId === "string");
+  if (payload.kind === "tool-result") return typeof payload.callId === "string" && typeof payload.resultHash === "string" && /^[a-f0-9]{64}$/.test(payload.resultHash);
+  if (payload.kind === "tool-error") return typeof payload.callId === "string" && typeof payload.errorHash === "string" && /^[a-f0-9]{64}$/.test(payload.errorHash) && typeof payload.error === "string";
+  if (payload.kind === "llm-response") return Number.isInteger(payload.turn) && !!payload.message && typeof payload.message === "object";
+  if (payload.kind === "user-input") return typeof payload.message === "string";
+  return false;
+}
+
 export class AgentCassette {
   private records: CassetteRecord[] = [];
   private head = "0".repeat(64);
@@ -88,7 +100,7 @@ export class AgentCassette {
     let bytes = 0;
     for (let index = 0; index < this.records.length; index++) {
       const record = this.records[index];
-      if (!record || record.sequence !== index + 1 || !record.payload || typeof record.payload !== "object") return false;
+      if (!record || record.sequence !== index + 1 || typeof record.previousHash !== "string" || typeof record.hash !== "string" || !/^[a-f0-9]{64}$/.test(record.hash) || !validPayload(record.payload)) return false;
       const serialized = JSON.stringify(record.payload);
       if (typeof serialized !== "string") return false;
       const expected = createHash("sha256").update(previousHash + "\n" + record.sequence + "\n" + serialized).digest("hex");
@@ -101,7 +113,7 @@ export class AgentCassette {
 
   static parse(value: string) {
     const parsed = JSON.parse(value) as { version?: number; sessionId?: string; runId?: string; records?: CassetteRecord[]; head?: string; truncated?: boolean };
-    if (parsed.version !== 1 || typeof parsed.sessionId !== "string" || typeof parsed.runId !== "string" || !Array.isArray(parsed.records) || typeof parsed.head !== "string") throw new Error("Unsupported or malformed agent cassette.");
+    if (parsed.version !== 1 || typeof parsed.sessionId !== "string" || !parsed.sessionId || parsed.sessionId.length > 128 || typeof parsed.runId !== "string" || !parsed.runId || parsed.runId.length > 128 || !Array.isArray(parsed.records) || typeof parsed.head !== "string" || !/^[a-f0-9]{64}$/.test(parsed.head)) throw new Error("Unsupported or malformed agent cassette.");
     if (parsed.records.length > MAX_CASSETTE_RECORDS) throw new Error("Agent cassette exceeds its record limit.");
     const cassette = new AgentCassette(parsed.sessionId, parsed.runId);
     cassette.records = parsed.records;
