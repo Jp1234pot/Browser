@@ -43,7 +43,7 @@ export function buildMcpProcessLaunch(input: {
     if (bwrap && prlimit && ip && input.egressSocketPath && input.egressSocketDir && input.egressBridgePath && !input.allowUnsandboxed) {
       if (!existsSync(cwd)) throw new Error("Linux MCP working directory does not exist.");
       const workspaceRoot = realpathSync(cwd);
-      if (workspaceRoot === "/" || workspaceRoot === env.HOME || workspaceRoot === "/home" || workspaceRoot === "/root") throw new Error("Linux stdio MCP requires a narrow working directory; do not use the filesystem root or home directory.");
+      if (workspaceRoot === "/" || workspaceRoot === env.HOME || workspaceRoot === "/home" || workspaceRoot === "/root" || workspaceRoot === "/workspace" || within(workspaceRoot, "/workspace") || within(workspaceRoot, "/runtime")) throw new Error("Linux stdio MCP requires a narrow working directory; do not use the filesystem root or home directory.");
       const commandCandidate = isAbsolute(command) ? command : command.includes("/") ? resolve(cwd, command) : findExecutable(command, env, "linux");
       if (!commandCandidate || !existsSync(commandCandidate)) throw new Error("Linux MCP command could not be resolved to an executable inside the sandbox.");
       const commandPath = realpathSync(commandCandidate);
@@ -63,18 +63,17 @@ export function buildMcpProcessLaunch(input: {
       const bridgeRealPath = input.egressBridgePath && existsSync(input.egressBridgePath) ? realpathSync(input.egressBridgePath) : input.egressBridgePath;
       const sandboxBridge = bridgeRealPath ? mapPath(bridgeRealPath) : undefined;
       const sandboxProcessExec = mapPath(realpathSync(process.execPath));
-      const runtimeMountArgs: string[] = ["--dir", "/runtime"];
+      const runtimeMountArgs: string[] = ["--tmpfs", "/runtime"];
       for (const mount of runtimeMounts) runtimeMountArgs.push("--dir", mount.target, "--ro-bind", mount.source, mount.target);
       const sandboxPath = ["/usr/local/sbin", "/usr/local/bin", "/usr/sbin", "/usr/bin", "/sbin", "/bin", "/workspace/node_modules/.bin", dirname(sandboxCommand), dirname(sandboxBridge ?? "/bin/node"), ip ? dirname(ip) : ""].filter(Boolean).join(":");
       const sandboxArgs = [
         "--die-with-parent", "--new-session", "--unshare-user", "--unshare-pid", "--unshare-net", "--cap-add", "CAP_NET_ADMIN",
-        "--ro-bind", "/", "/", "--dir", "/workspace", "--ro-bind", workspaceRoot, "/workspace",
-        "--dir", input.egressSocketDir, "--ro-bind", input.egressSocketDir, input.egressSocketDir,
+        "--ro-bind", "/", "/", "--tmpfs", "/workspace", "--ro-bind", workspaceRoot, "/workspace",
         ...runtimeMountArgs,
         "--tmpfs", "/home", "--tmpfs", "/root", "--tmpfs", "/tmp", "--tmpfs", "/run",
         "--tmpfs", "/var/log", "--tmpfs", "/var/cache", "--tmpfs", "/var/lib", "--tmpfs", "/var/spool",
         "--tmpfs", "/mnt", "--tmpfs", "/media", "--dev", "/dev", "--proc", "/proc",
-        "--dir", "/tmp/mcp-home", "--dir", input.egressSocketDir, "--ro-bind", input.egressSocketDir, input.egressSocketDir,
+        "--dir", "/tmp/mcp-home", "--ro-bind", input.egressSocketDir, input.egressSocketDir,
         "--clearenv", "--setenv", "PATH", sandboxPath,
         ...Object.entries(env).filter(([key]) => key !== "PATH").flatMap(([key, value]) => ["--setenv", key, value]),
         "--setenv", "HOME", "/tmp/mcp-home", "--setenv", "TMPDIR", "/tmp", "--setenv", "ELECTRON_RUN_AS_NODE", "1",
