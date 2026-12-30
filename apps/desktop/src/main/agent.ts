@@ -106,11 +106,11 @@ function modelSchema(value: unknown, depth = 0): Record<string, unknown> {
 }
 function toolBindings(agentTabId: string): ToolBinding[] {
   const bindings: ToolBinding[] = [...browserTools.filter(tool => !["browser_navigate", "browser_click", "browser_fill"].includes(tool.name)), ...nativeBrowserTools].map(tool => {
-    const native = isNativeBrowserTool(tool.name);
-    const targetTabId = native ? getNativeBrowserTabId(agentTabId) : agentTabId;
+    const usesAgentTab = tool.name !== "ask_human";
+    const targetTabId = usesAgentTab ? getNativeBrowserTabId(agentTabId) : agentTabId;
     return {
       modelName: tool.name, name: tool.name,
-      domain: native ? nativeBrowserToolDomain(targetTabId) : browserToolDomain(agentTabId),
+      domain: usesAgentTab ? nativeBrowserToolDomain(targetTabId) : browserToolDomain(agentTabId),
       targetTabId, annotations: tool.annotations, schema: tool.input_schema, description: tool.description
     };
   });
@@ -302,7 +302,7 @@ async function executeBinding(binding: ToolBinding, args: Record<string, unknown
       const call = callMcpTool(binding.serverId, binding.name, args, controller.signal, getActiveBrowserPageUrl(binding.targetTabId), callId, { runId, token: capability });
       return await Promise.race([call, stopped]);
     }
-    if (isNativeBrowserTool(binding.name)) {
+    if (!binding.serverId && binding.name !== "ask_human") {
       const currentTabId = getNativeBrowserTabId(binding.targetTabId);
       if (currentTabId !== binding.targetTabId || nativeBrowserToolDomain(currentTabId) !== binding.domain) throw new Error("The selected Agent tab or origin changed after tool authorization. Request the action again.");
     }
