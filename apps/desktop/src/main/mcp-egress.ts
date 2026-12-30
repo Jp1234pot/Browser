@@ -84,7 +84,9 @@ async function handle(socket: Socket, allowlist: string[]) {
 export class McpEgressBroker {
   private server?: Server;
   private sockets = new Set<Socket>();
-  constructor(readonly socketPath: string, private readonly allowlist: string[]) {}
+  readonly socketPath: string;
+  private readonly allowlist: string[];
+  constructor(socketPath: string, allowlist: string[]) { this.socketPath = socketPath; this.allowlist = allowlist; }
   async start() {
     await mkdir(dirname(this.socketPath), { recursive: true });
     await unlink(this.socketPath).catch(() => undefined);
