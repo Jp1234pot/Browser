@@ -98,9 +98,9 @@ test("active-time deadline still aborts after a pause is resumed", async () => {
   lease.pauseDeadline();
   await delay(100);
   lease.resumeDeadline();
-  await delay(70);
+  await delay(25);
   assert.equal(lease.signal.aborted, false);
-  await delay(60);
+  await delay(30);
   assert.equal(lease.signal.aborted, true);
   lease.finish();
 });
