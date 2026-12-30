@@ -51,7 +51,7 @@ export interface BrowserAPI {
     activate(tabId: TabId): Promise<void>; close(tabId: TabId): Promise<void>;
     navigate(tabId: TabId, input: string): Promise<NavigationResult>;
     back(tabId: TabId): Promise<void>; forward(tabId: TabId): Promise<void>; reload(tabId: TabId): Promise<void>;
-    listClosed(): Promise<ClosedTab[]>; reopenClosed(): Promise<BrowserTab | null>;
+    listClosed(): Promise<ClosedTab[]>; reopenClosed(id?: string): Promise<BrowserTab | null>;
   };
   history: { list(query?: string, limit?: number): Promise<HistoryEntry[]>; autocomplete(query: string, limit?: number): Promise<AddressSuggestion[]>; };
   bookmarks: { list(): Promise<Bookmark[]>; add(url: string, title: string): Promise<Bookmark>; remove(id: string): Promise<void>; };
