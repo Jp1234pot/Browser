@@ -435,7 +435,9 @@ async function runSessionWithCassette(sessionId: string, userMessage: string, ru
           const structured = code ? JSON.stringify({ code, message }) : message;
           cassette.appendToolError({ callId: call.id, errorHash: createHash("sha256").update(structured).digest("hex"), error: structured });
           await appendTrace(sessionId, runId, trace, { type: "tool-error", callId: call.id, code: code ?? "UNKNOWN", errorHash: createHash("sha256").update(structured).digest("hex"), durationMs: Date.now() - started });
-          emit({ type: "tool-result", callId: call.id, result: structured, durationMs: Date.now() - started, error: structured });
+          const mutationEvidence = !binding.serverId && error && typeof error === "object" && "mutationEvidence" in error ? error.mutationEvidence as import("./browser-mutation").MutationEvidence : undefined;
+          const mutationCaptureError = !binding.serverId && error && typeof error === "object" && "mutationCaptureError" in error && typeof error.mutationCaptureError === "string" ? error.mutationCaptureError : undefined;
+          emit({ type: "tool-result", callId: call.id, result: structured, durationMs: Date.now() - started, error: structured, ...(mutationEvidence ? { mutationEvidence } : {}), ...(mutationCaptureError ? { mutationCaptureError } : {}) });
           if (config.provider === "anthropic") session.messages.push({ role: "user", content: [{ type: "tool_result", tool_use_id: call.id, content: untrustedToolData(binding, structured), is_error: true }] });
           else session.messages.push({ role: "tool", tool_call_id: call.id, content: untrustedToolData(binding, structured) });
         }
