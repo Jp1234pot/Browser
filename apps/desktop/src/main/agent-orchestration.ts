@@ -24,6 +24,7 @@ export type AgentTaskState = {
   taskId: string;
   sessionId: string;
   runId: string;
+  goal: string;
   status: "running" | "interrupted" | "completed" | "failed" | "cancelled" | "turn-limit";
   planSteps: AgentPlanStep[];
   completedStepIds: string[];
@@ -73,9 +74,9 @@ export class AgentTaskStore {
     if (!/^[a-f0-9-]{36}$/i.test(taskId)) throw new Error("Invalid task identity.");
     return join(this.directory, taskId + ".jsonl");
   }
-  async create(sessionId: string, runId: string): Promise<AgentTaskState> {
+  async create(sessionId: string, runId: string, goal: string): Promise<AgentTaskState> {
     const now = Date.now();
-    const state: AgentTaskState = { version: 1, taskId: runId, sessionId, runId, status: "running", planSteps: [], completedStepIds: [], visitedUrls: [], pendingCheckpoints: [], lastError: null, actionFingerprints: [], createdAt: now, updatedAt: now };
+    const state: AgentTaskState = { version: 1, taskId: runId, sessionId, runId, goal: goal.slice(0, 16000), status: "running", planSteps: [], completedStepIds: [], visitedUrls: [], pendingCheckpoints: [], lastError: null, actionFingerprints: [], createdAt: now, updatedAt: now };
     await this.persist(state);
     return structuredClone(state);
   }
