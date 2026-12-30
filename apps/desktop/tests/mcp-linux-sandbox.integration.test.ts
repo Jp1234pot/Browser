@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { Client } from "@modelcontextprotocol/client";
+import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 import { existsSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { join, resolve } from "node:path";
@@ -66,7 +67,7 @@ test("Linux MCP sandbox masks home, blocks direct egress, and routes proxy reque
     assert.equal(payload.direct, "blocked");
     assert.match(payload.proxy, /^HTTP\/1\.1 403/);
   } finally {
-    try { child.kill("SIGTERM"); } catch {}
+    await client.close().catch(() => undefined);
     await broker.close();
     await rm(socketDir, { recursive: true, force: true });
   }
