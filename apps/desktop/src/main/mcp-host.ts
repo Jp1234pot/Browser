@@ -239,7 +239,7 @@ function makeTransport(config: McpServerConfig): Transport {
       args: withPlaywrightSafetyArgs(config.command, config.args ?? []),
       cwd: config.cwd || undefined,
       env,
-      proxyPath: join(__dirname, "mcp-stdio-proxy.js"),
+      proxyPath: app.isPackaged ? join(process.resourcesPath, "app.asar.unpacked", "apps", "desktop", "dist-electron", "main", "mcp-stdio-proxy.js") : join(__dirname, "mcp-stdio-proxy.js"),
       allowUnsandboxed: process.env.BROWSER_MCP_ALLOW_UNSANDBOXED_STDIO === "1",
       executables
     });
