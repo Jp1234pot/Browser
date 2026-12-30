@@ -9,6 +9,7 @@ export type CapabilityBinding = {
 };
 
 const capabilities = new Map<string, CapabilityBinding>();
+const MAX_CAPABILITIES = 4096;
 
 export function hashArguments(args: Record<string, unknown>) {
   return createHash("sha256").update(JSON.stringify(args)).digest("hex");
@@ -59,6 +60,9 @@ export function validateToolArguments(args: unknown, schema: Record<string, unkn
 }
 
 export function issueCapability(binding: CapabilityBinding, now = Date.now()) {
+  for (const [token, current] of capabilities) if (current.expiresAt <= now) capabilities.delete(token);
+  if (!binding.runId || !binding.origin || !binding.toolNamespace || !/^[a-f0-9]{64}$/.test(binding.argsHash) || !Number.isFinite(binding.expiresAt) || binding.expiresAt <= now) throw new Error("Invalid or expired capability binding.");
+  if (capabilities.size >= MAX_CAPABILITIES) throw new Error("Capability capacity reached; refusing to issue another grant.");
   const token = randomBytes(32).toString("hex");
   capabilities.set(token, { ...binding, expiresAt: Math.min(binding.expiresAt, now + 30000) });
   return token;
