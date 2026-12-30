@@ -108,7 +108,7 @@ export function autocomplete(query: string, limit = 8): Suggestion[] {
     SELECT h.url,h.title,h.visit_count AS visitCount,h.last_visited AS lastVisited,'history' AS source,0 AS bookmarked
     FROM history h WHERE (?='' OR h.url LIKE ? ESCAPE '\\' OR h.title LIKE ? ESCAPE '\\')
       AND NOT EXISTS (SELECT 1 FROM bookmarks b WHERE b.url=h.url)
-    ORDER BY bookmarked DESC,lastVisited DESC LIMIT ?`, [query, term, term, query, term, term, Math.max(1, Math.min(20, limit))]); [query, term, term, term, term, Math.max(1, Math.min(20, limit))]);
+    ORDER BY bookmarked DESC,lastVisited DESC LIMIT ?`, [query, term, term, query, term, term, Math.max(1, Math.min(20, limit))]);
 }
 export function updateVisitTitle(url: string, title: string) { transaction(() => database().run("UPDATE history SET title=? WHERE url=?", [title.slice(0,500), url])); }
 export function listBookmarks(): Bookmark[] {
