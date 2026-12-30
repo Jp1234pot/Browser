@@ -10,11 +10,11 @@ type Host = {
   activateAgentPage?: (tabId: string) => void;
 };
 let host: Host = { getActivePage: () => undefined };
-let selectedTabId: string | undefined;
+const selectedTabs = new Map<string, string>();
 const MAX_WAIT_MS = 30000;
 const MAX_RETRIES = 2;
 
-export function setNativeBrowserHost(value: Host) { host = value; selectedTabId = undefined; }
+export function setNativeBrowserHost(value: Host) { host = value; selectedTabs.clear(); }
 const schema = (properties: Record<string, unknown>, required: string[] = []) => ({ type: "object", properties, required, additionalProperties: false });
 const target = {
   refId: { type: "string", minLength: 1, maxLength: 160 },
@@ -60,20 +60,29 @@ export function classifyNavigationError(error: unknown) {
 }
 
 function js(value: unknown) { return JSON.stringify(value); }
+function groupFor(tabId?: string) { return host.listAgentPages?.(tabId) ?? []; }
+function rootFor(tabId?: string) { return groupFor(tabId)[0]?.id ?? tabId; }
 export function getNativeBrowserTabId(fallback?: string) {
-  if (selectedTabId && host.getActivePage(selectedTabId)) return selectedTabId;
-  selectedTabId = fallback;
-  return fallback;
+  for (const rootId of selectedTabs.keys()) if (!host.getActivePage(rootId)) selectedTabs.delete(rootId);
+  const group = groupFor(fallback);
+  const root = group[0]?.id ?? fallback;
+  const selected = root ? selectedTabs.get(root) : undefined;
+  if (selected && group.some(tab => tab.id === selected)) return selected;
+  if (root) selectedTabs.set(root, root);
+  return root;
+}
+function setNativeSelectedTab(fallback: string | undefined, tabId: string | undefined) {
+  const root = rootFor(fallback);
+  if (!root) return;
+  if (tabId) selectedTabs.set(root, tabId); else selectedTabs.delete(root);
 }
 export function nativeBrowserToolDomain(tabId?: string) {
-  const page = host.getActivePage(tabId ?? getNativeBrowserTabId());
+  const page = host.getActivePage(getNativeBrowserTabId(tabId));
   try { return page ? new URL(page.state.url).origin : "browser: no active Agent tab"; }
   catch { return "browser: local"; }
 }
 function pageFor(tabId?: string) {
-  const selected = selectedTabId && host.getActivePage(selectedTabId) ? selectedTabId : undefined;
-  const id = selected ?? tabId;
-  const page = host.getActivePage(id);
+  const page = host.getActivePage(getNativeBrowserTabId(tabId));
   if (!page || page.webContents.isDestroyed()) throw new Error("The target browser tab is no longer available.");
   return page;
 }
@@ -229,22 +238,23 @@ export async function callNativeBrowserTool(name: string, args: Record<string, u
       const url = String(args.url || "about:blank");
       if (url !== "about:blank" && !url.startsWith("https://") && !url.startsWith("http://")) throw new Error("Only HTTP and HTTPS tabs are allowed.");
       const created = await host.createAgentPage(url);
-      selectedTabId = created; host.activateAgentPage?.(created);
+      setNativeSelectedTab(currentTabId, created); host.activateAgentPage?.(created);
       return { created: true, tabId: created, tabs: agentTabs(created) };
     }
     if (action === "switch") {
       const id = resolveTabTarget(agentTabs().map(tab => tab.id), String(args.tabId || ""));
-      selectedTabId = id; host.activateAgentPage?.(id);
+      setNativeSelectedTab(currentTabId, id); host.activateAgentPage?.(id);
       return { switched: true, tabId: id };
     }
     if (action === "close") {
       const group = agentTabs();
       const id = resolveTabTarget(group.map(tab => tab.id), String(args.tabId || ""), currentTabId);
       if (group[0]?.id === id) throw new Error("The primary Agent tab stays open until the run ends.");
+      const rootTabId = group[0]?.id ?? currentTabId;
       const nextTabId = group.find(tab => tab.id !== id)?.id;
       await host.closeAgentPage?.(id);
-      if (selectedTabId === id) selectedTabId = nextTabId;
-      return { closed: true, tabId: id, activeTabId: selectedTabId ?? currentTabId, tabs: agentTabs(nextTabId ?? currentTabId) };
+      if (currentTabId === id) setNativeSelectedTab(rootTabId, nextTabId);
+      return { closed: true, tabId: id, activeTabId: getNativeBrowserTabId(currentTabId), tabs: agentTabs(nextTabId ?? currentTabId) };
     }
     throw new Error("Unknown browser_tabs action.");
   }
