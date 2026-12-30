@@ -189,6 +189,7 @@ test("Windows MCP launch uses a Job Object wrapper rather than an unsupervised c
   assert.equal(launch.sandboxed, false);
   assert.ok(launch.args.includes("C:\\app\\mcp-windows-job.ps1"));
   assert.match(launch.isolation, /Windows Job Object/);
+  assert.match(launch.isolation, /50% hard CPU-rate cap/);
   assert.match(launch.isolation, /network isolation are not provided/);
 });
 
