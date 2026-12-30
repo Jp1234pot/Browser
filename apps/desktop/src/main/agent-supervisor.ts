@@ -82,21 +82,21 @@ export class AgentRunSupervisor {
       check,
       recordToolCall: () => {
         check();
-        if (++toolCalls > this.limits.maxToolCalls) throw new Error("Agent run reached the tool-call budget.");
+        if (++toolCalls > this.limits.maxToolCalls) { controller.abort("Agent run reached the tool-call budget."); throw new Error("Agent run reached the tool-call budget."); }
         return toolCalls;
       },
       recordToolOutput: chars => {
         check();
         if (!Number.isFinite(chars) || chars < 0) throw new Error("Invalid tool output size.");
         toolOutputChars += chars;
-        if (toolOutputChars > this.limits.maxToolOutputChars) throw new Error("Agent run exceeded its tool-output budget.");
+        if (toolOutputChars > this.limits.maxToolOutputChars) { controller.abort("Agent run exceeded its tool-output budget."); throw new Error("Agent run exceeded its tool-output budget."); }
         return toolOutputChars;
       },
       recordAssistantOutput: chars => {
         check();
         if (!Number.isFinite(chars) || chars < 0) throw new Error("Invalid assistant output size.");
         assistantChars += chars;
-        if (assistantChars > this.limits.maxAssistantChars) throw new Error("Assistant response exceeded its output budget.");
+        if (assistantChars > this.limits.maxAssistantChars) { controller.abort("Assistant response exceeded its output budget."); throw new Error("Assistant response exceeded its output budget."); }
         return assistantChars;
       },
       snapshot: () => ({ sessionId, runId, startedAt, deadlineAt, toolCalls, toolOutputChars, assistantChars, aborted: controller.signal.aborted }),
