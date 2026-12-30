@@ -14,6 +14,7 @@ import { classifyMcpRisk, findDeniedOrigin, matchesDomain, riskRequiresPrompt, w
 import { stopMcpTransport } from "./mcp-lifecycle";
 import { buildMcpProcessLaunch, findExecutable } from "./mcp-process";
 import { McpEgressBroker } from "./mcp-egress";
+import { createPinnedMcpFetch } from "./mcp-http-fetch";
 import { registerMcpApprovalResolveHandler } from "./mcp-approval-ipc";
 
 type Transport = StdioClientTransport | StreamableHTTPClientTransport;
@@ -280,7 +281,7 @@ function makeTransport(config: McpServerConfig, egressSocketPath?: string, egres
   const token = config.bearerTokenEnv ? process.env[config.bearerTokenEnv] : undefined;
   if (config.bearerTokenEnv && !token) throw new Error("Configured bearer token environment variable is missing");
   if (token) headers.Authorization = "Bearer " + token;
-  return new StreamableHTTPClientTransport(url, { requestInit: { headers } });
+  return new StreamableHTTPClientTransport(url, { requestInit: { headers }, fetch: createPinnedMcpFetch(url) });
 }
 function timeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
   let timer: NodeJS.Timeout;
