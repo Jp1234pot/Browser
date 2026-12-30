@@ -156,7 +156,7 @@ async function appendTrace(sessionId: string, trace: HashChainTrace, event: unkn
   const record = trace.snapshot().slice(-1)[0];
   const path = join(app.getPath("userData"), "agent-traces", sessionId + ".jsonl");
   await mkdir(join(app.getPath("userData"), "agent-traces"), { recursive: true });
-  await appendFile(path, JSON.stringify(record) + "\\n", { mode: 0o600 });
+  await appendFile(path, JSON.stringify(record) + "\n", { mode: 0o600 });
 }
 function trimHistory(session: Session) { if (session.messages.length > MAX_HISTORY_MESSAGES + 1) session.messages.splice(1, session.messages.length - MAX_HISTORY_MESSAGES); }
 async function executeBinding(binding: ToolBinding, args: Record<string, unknown>, parentSignal: AbortSignal, approved: boolean, callId: string) {
