@@ -6,11 +6,16 @@ import { dirname } from "node:path";
 
 const PRIVATE_V4 = /^(?:0\.|10\.|127\.|169\.254\.|192\.0\.(?:0|2)\.|192\.0\.88\.99\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.|100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.|198\.(?:18|19)\.|198\.51\.100\.|203\.0\.113\.|22[4-9]\.|23\d\.|24\d\.|25[0-5]\.)/;
 export function isPublicEgressAddress(address: string) {
-  if (isIP(address) === 4) return !PRIVATE_V4.test(address) && address !== "255.255.255.255";
+  if (isIP(address) === 4) {
+    const [a, b, c] = address.split(".").map(Number);
+    return !PRIVATE_V4.test(address) && !(a === 192 && (b === 31 && c === 196 || b === 52 && c === 193 || b === 175 && c === 48)) && address !== "255.255.255.255";
+  }
   if (isIP(address) !== 6) return false;
   const value = address.toLowerCase().split("%")[0];
   if (value.startsWith("::ffff:")) return isPublicEgressAddress(value.slice(7));
-  return value !== "::1" && value !== "::" && !value.startsWith("fc") && !value.startsWith("fd") && !/^fe[89ab]/.test(value) && !value.startsWith("ff") && !value.startsWith("2001:db8:") && !value.startsWith("2002:") && !value.startsWith("64:ff9b:");
+  const first = parseInt(value.split(":")[0] || "0", 16);
+  const second = parseInt(value.split(":")[1] || "0", 16);
+  return value !== "::1" && value !== "::" && !value.startsWith("::") && !value.startsWith("fc") && !value.startsWith("fd") && !/^fe[89ab]/.test(value) && !value.startsWith("ff") && first !== 0x0100 && !(first === 0x2001 && second <= 0x01ff) && !value.startsWith("2001:db8:") && !value.startsWith("2002:") && !value.startsWith("64:ff9b:");
 }
 function permitted(host: string, allowlist: string[]) {
   return allowlist.some(rule => {
