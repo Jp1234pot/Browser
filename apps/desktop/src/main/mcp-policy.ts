@@ -1,5 +1,5 @@
 import { isIP } from "node:net";
-import { isPublicEgressAddress } from "./mcp-egress";
+import { isPublicEgressAddress } from "./mcp-egress.ts";
 import type { McpRiskKind } from "@browser/shared";
 
 export function matchesDomain(origin: string, rule: string) {
