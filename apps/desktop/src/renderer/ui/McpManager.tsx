@@ -15,7 +15,7 @@ function safeMcpPreview(value: unknown, key = "", depth = 0): unknown {
   }
   return String(value).slice(0, 1200);
 }
-export default function McpManager() {
+export default function McpManager({ onToolResult }: { onToolResult?: (requestId: string, result: unknown, error?: string) => void }) {
   const [servers, setServers] = useState<McpServerState[]>([]);
   const [form, setForm] = useState(initial);
   const [selected, setSelected] = useState("");
@@ -53,8 +53,15 @@ export default function McpManager() {
     if (!current) return;
     const requestId = crypto.randomUUID();
     setActiveRequest(requestId); setBusy(true); setError(""); setResult("");
-    try { setResult(JSON.stringify(safeMcpPreview(await window.browser.mcp.callTool(current.id, toolName, JSON.parse(args), requestId)), null, 2).slice(0, 12000)); }
-    catch (reason) { setError(String(reason)); }
+    try {
+      const response = await window.browser.mcp.callTool(current.id, toolName, JSON.parse(args), requestId);
+      setResult(JSON.stringify(safeMcpPreview(response), null, 2).slice(0, 12000));
+      onToolResult?.(requestId, response.result);
+    } catch (reason) {
+      const message = String(reason);
+      setError(message);
+      onToolResult?.(requestId, undefined, message);
+    }
     finally { setBusy(false); setActiveRequest(""); }
   }
   return <section className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto">
