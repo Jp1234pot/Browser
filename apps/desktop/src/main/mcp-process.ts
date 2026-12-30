@@ -1,5 +1,5 @@
-import { existsSync } from "node:fs";
-import { dirname, isAbsolute, join, resolve, win32 } from "node:path";
+import { existsSync, realpathSync } from "node:fs";
+import { dirname, isAbsolute, join, relative, resolve, win32 } from "node:path";
 
 export type McpProcessPlatform = "linux" | "darwin" | "win32" | string;
 export type McpProcessLaunch = { command: string; args: string[]; env: Record<string, string>; cwd?: string; sandboxed: boolean; isolation: string };
@@ -28,7 +28,9 @@ export function buildMcpProcessLaunch(input: {
   allowUnsandboxed?: boolean;
   executables?: { bwrap?: string; prlimit?: string; sandboxExec?: string; ip?: string };
   egressSocketPath?: string;
+  egressSocketDir?: string;
   egressBridgePath?: string;
+  runtimePaths?: string[];
   windowsJobScriptPath?: string;
 }): McpProcessLaunch {
   const { platform, command, args, env, proxyPath } = input;
@@ -38,16 +40,41 @@ export function buildMcpProcessLaunch(input: {
     const bwrap = input.executables?.bwrap;
     const prlimit = input.executables?.prlimit;
     const ip = input.executables?.ip;
-    const sandboxPath = [env.PATH ?? "/usr/bin:/bin", ip ? dirname(ip) : ""].filter(Boolean).join(":");
-    if (bwrap && prlimit && ip && input.egressSocketPath && input.egressBridgePath && !input.allowUnsandboxed) {
+    if (bwrap && prlimit && ip && input.egressSocketPath && input.egressSocketDir && input.egressBridgePath && !input.allowUnsandboxed) {
+      if (!existsSync(cwd) || cwd === "/" || cwd === env.HOME || cwd === "/home" || cwd === "/root") throw new Error("Linux stdio MCP requires a narrow existing working directory; do not use the filesystem root or home directory.");
+      const commandCandidate = isAbsolute(command) ? command : command.includes("/") ? resolve(cwd, command) : findExecutable(command, env, "linux");
+      if (!commandCandidate || !existsSync(commandCandidate)) throw new Error("Linux MCP command could not be resolved to an executable inside the sandbox.");
+      const commandPath = realpathSync(commandCandidate);
+      const standardRoots = ["/usr", "/bin", "/sbin", "/lib", "/lib64", "/opt"];
+      const within = (value: string, root: string) => value === root || value.startsWith(root.endsWith("/") ? root : root + "/");
+      const inWorkspace = within(commandPath, cwd);
+      const runtimeDirs = [...new Set((input.runtimePaths ?? [process.execPath, input.egressBridgePath]).filter(path => existsSync(path)).map(path => realpathSync(path)).map(path => existsSync(path) && !standardRoots.some(root => within(path, root)) && !within(path, cwd) ? dirname(path) : "").filter(Boolean))];
+      const commandMounted = standardRoots.some(root => within(commandPath, root)) || inWorkspace || runtimeDirs.some(root => within(commandPath, root));
+      if (!commandMounted) throw new Error("Linux MCP command is outside the mounted system/runtime and selected working directory. Install it in a system path or explicitly opt out of stdio sandboxing.");
+      const sandboxCommand = inWorkspace ? "/workspace/" + relative(cwd, commandPath) : commandPath;
+      const sandboxBridge = input.egressBridgePath && within(realpathSync(input.egressBridgePath), cwd) ? "/workspace/" + relative(cwd, realpathSync(input.egressBridgePath)) : input.egressBridgePath;
+      const runtimeMountArgs: string[] = [];
+      for (const directory of runtimeDirs) {
+        let currentPath = "";
+        for (const segment of directory.split("/").filter(Boolean)) {
+          currentPath += "/" + segment;
+          runtimeMountArgs.push("--dir", currentPath);
+        }
+        runtimeMountArgs.push("--ro-bind", directory, directory);
+      }
+      const sandboxPath = ["/usr/local/sbin", "/usr/local/bin", "/usr/sbin", "/usr/bin", "/sbin", "/bin", "/workspace/node_modules/.bin", ip ? dirname(ip) : ""].filter(Boolean).join(":");
       const sandboxArgs = [
         "--die-with-parent", "--new-session", "--unshare-user", "--unshare-pid", "--unshare-net", "--cap-add", "CAP_NET_ADMIN",
-        "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--tmpfs", "/tmp", "--tmpfs", "/run",
-        "--dir", "/tmp/mcp-home", "--clearenv",
-        "--setenv", "PATH", sandboxPath,
+        "--ro-bind", "/", "/", "--tmpfs", "/home", "--tmpfs", "/root", "--tmpfs", "/tmp", "--tmpfs", "/run",
+        "--tmpfs", "/var/tmp", "--tmpfs", "/var/log", "--tmpfs", "/var/cache", "--tmpfs", "/var/lib", "--tmpfs", "/var/spool",
+        "--tmpfs", "/mnt", "--tmpfs", "/media", "--dev", "/dev", "--proc", "/proc",
+        "--dir", "/tmp/mcp-home", "--dir", "/workspace", "--ro-bind", cwd, "/workspace",
+        ...runtimeMountArgs,
+        "--dir", input.egressSocketDir, "--ro-bind", input.egressSocketDir, input.egressSocketDir,
+        "--clearenv", "--setenv", "PATH", sandboxPath,
         ...Object.entries(env).filter(([key]) => key !== "PATH").flatMap(([key, value]) => ["--setenv", key, value]),
         "--setenv", "HOME", "/tmp/mcp-home", "--setenv", "TMPDIR", "/tmp", "--setenv", "ELECTRON_RUN_AS_NODE", "1",
-        "--chdir", cwd, "--", "/bin/sh", "-c", "ip link set lo up && exec \"$@\"", "mcp-egress", process.execPath, input.egressBridgePath, input.egressSocketPath, command, ...args
+        "--chdir", "/workspace", "--", "/bin/sh", "-c", "ip link set lo up && exec \"$@\"", "mcp-egress", process.execPath, sandboxBridge, input.egressSocketPath, sandboxCommand, ...args
       ];
       return {
         command: process.execPath,
