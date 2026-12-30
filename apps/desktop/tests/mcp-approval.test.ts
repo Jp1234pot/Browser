@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { classifyMcpRisk, findDeniedOrigin, riskRequiresPrompt, withPlaywrightSafetyArgs, isSafeNavigationUrl, isUnsafeMcpIpLiteral } from "../src/main/mcp-policy.ts";
 import { registerMcpApprovalResolveHandler } from "../src/main/mcp-approval-ipc.ts";
 import { stopMcpTransport } from "../src/main/mcp-lifecycle.ts";
+import { buildMcpProcessLaunch } from "../src/main/mcp-process.ts";
 
 test("Playwright code execution and mutating tools require approval by default", () => {
   for (const name of ["playwright:evaluate", "playwright:execute", "playwright:run_code"]) {
@@ -152,4 +153,45 @@ test("MCP endpoint guard blocks private and link-local IP literals", () => {
   for (const value of ["https://127.0.0.1:3000", "https://[::1]:3000", "https://example.com"]) {
     assert.equal(isUnsafeMcpIpLiteral(value), false, value);
   }
+});
+
+
+test("Linux MCP launch requires bubblewrap and applies a network-disabled sandbox", () => {
+  assert.throws(() => buildMcpProcessLaunch({
+    platform: "linux", command: "node", args: ["server.js"], env: { PATH: "/usr/bin" }, proxyPath: "/app/mcp-stdio-proxy.js"
+  }), /requires bubblewrap/);
+  const launch = buildMcpProcessLaunch({
+    platform: "linux", command: "node", args: ["server.js"], cwd: "/work/mcp", env: { PATH: "/usr/bin", API_TOKEN: "test-secret" },
+    proxyPath: "/app/mcp-stdio-proxy.js", executables: { bwrap: "/usr/bin/bwrap", prlimit: "/usr/bin/prlimit" }
+  });
+  assert.equal(launch.sandboxed, true);
+  assert.equal(launch.command, process.execPath);
+  assert.ok(launch.args.includes("--unshare-net"));
+  assert.ok(launch.args.includes("--ro-bind"));
+  assert.ok(launch.args.includes("--cpu=120"));
+  assert.ok(launch.args.includes("--setenv"));
+  assert.ok(launch.args.includes("API_TOKEN"));
+  assert.equal(launch.cwd, "/work/mcp");
+});
+
+test("unsupported platforms fail closed unless unsandboxed stdio is explicitly accepted", () => {
+  assert.throws(() => buildMcpProcessLaunch({
+    platform: "win32", command: "node", args: ["server.js"], env: { PATH: "C:\\Windows" }, proxyPath: "C:\\app\\proxy.js"
+  }), /native AppContainer/);
+  const launch = buildMcpProcessLaunch({
+    platform: "win32", command: "node", args: ["server.js"], env: { PATH: "C:\\Windows" }, proxyPath: "C:\\app\\proxy.js", allowUnsandboxed: true
+  });
+  assert.equal(launch.sandboxed, false);
+  assert.match(launch.isolation, /explicit opt-out/);
+});
+
+test("macOS sandbox profile denies network and limits process resources", () => {
+  const launch = buildMcpProcessLaunch({
+    platform: "darwin", command: "node", args: ["server.js"], env: { PATH: "/usr/bin" }, proxyPath: "/app/mcp-stdio-proxy.js",
+    executables: { sandboxExec: "/usr/bin/sandbox-exec" }
+  });
+  assert.equal(launch.sandboxed, true);
+  assert.ok(launch.args.some(value => value.includes("(deny default)")));
+  assert.ok(launch.args.some(value => value.includes("(allow file-read*)")));
+  assert.ok(launch.args.includes("ulimit -t 120 -n 64 -f 102400; exec \"$@\"" ));
 });
