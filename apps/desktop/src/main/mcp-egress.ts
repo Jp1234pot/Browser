@@ -15,7 +15,7 @@ export function isPublicEgressAddress(address: string) {
   if (value.startsWith("::ffff:")) return isPublicEgressAddress(value.slice(7));
   const first = parseInt(value.split(":")[0] || "0", 16);
   const second = parseInt(value.split(":")[1] || "0", 16);
-  return value !== "::1" && value !== "::" && !value.startsWith("::") && !value.startsWith("fc") && !value.startsWith("fd") && !value.startsWith("fe") && !value.startsWith("ff") && first !== 0x0100 && !(first === 0x2001 && second <= 0x01ff) && !value.startsWith("2001:db8:") && !value.startsWith("2002:") && !value.startsWith("64:ff9b:") && !(first === 0x3fff && second <= 0x0fff);
+  return first >= 0x2000 && first <= 0x3fff && !(first === 0x2001 && second <= 0x01ff) && !(first === 0x2001 && second === 0x0db8) && first !== 0x2002 && !(first === 0x3fff && second <= 0x0fff);
 }
 export function extractTlsServerName(data: Buffer): string | null | undefined {
   if (data.length < 5) return undefined;

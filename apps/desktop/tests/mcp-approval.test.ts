@@ -257,10 +257,10 @@ test("macOS sandbox profile restricts filesystem reads and denies network", () =
 });
 
 test("MCP egress policy rejects private, loopback, link-local and reserved addresses", () => {
-  for (const address of ["127.0.0.1", "10.1.2.3", "172.16.0.1", "192.168.0.2", "169.254.169.254", "100.64.0.1", "198.18.0.1", "198.51.100.1", "203.0.113.5", "224.0.0.1", "::1", "fc00::1", "fd12::1", "fe00::1", "fe80::1", "fed0::1", "feff::1", "2001:db8::1", "2001:0::1", "100::1", "::192.168.1.1", "3fff::1"]) {
+  for (const address of ["127.0.0.1", "10.1.2.3", "172.16.0.1", "192.168.0.2", "169.254.169.254", "100.64.0.1", "198.18.0.1", "198.51.100.1", "203.0.113.5", "224.0.0.1", "::1", "fc00::1", "fd12::1", "fe00::1", "fe80::1", "fed0::1", "feff::1", "1fff::1", "4000::1", "5000::1", "8000::1", "a000::1", "c000::1", "e000::1", "2001:db8::1", "2001:0::1", "100::1", "::192.168.1.1", "3fff::1"]) {
     assert.equal(isPublicEgressAddress(address), false, address);
   }
-  for (const address of ["1.1.1.1", "8.8.8.8", "2606:4700:4700::1111"]) {
+  for (const address of ["1.1.1.1", "8.8.8.8", "2606:4700:4700::1111", "2001:4860:4860::8888"]) {
     assert.equal(isPublicEgressAddress(address), true, address);
   }
 });
