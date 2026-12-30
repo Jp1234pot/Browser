@@ -19,9 +19,9 @@ export function validateToolArguments(args: unknown, schema: Record<string, unkn
   if (!schema || schema.type !== "object" || !schema.properties || typeof schema.properties !== "object" || Array.isArray(schema.properties)) return "The tool has no valid object input schema.";
   const properties = schema.properties as Record<string, unknown>;
   const required = Array.isArray(schema.required) ? schema.required : [];
-  for (const key of required) if (typeof key !== "string" || !(key in args)) return "Missing required argument: " + String(key);
+  for (const key of required) if (typeof key !== "string" || !Object.hasOwn(args, key)) return "Missing required argument: " + String(key);
   if (schema.additionalProperties === false) {
-    for (const key of Object.keys(args)) if (!(key in properties)) return "Unknown argument: " + key;
+    for (const key of Object.keys(args)) if (!Object.hasOwn(properties, key)) return "Unknown argument: " + key;
   }
   for (const [key, value] of Object.entries(args)) {
     const rule = properties[key];
