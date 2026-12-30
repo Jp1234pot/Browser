@@ -1,17 +1,18 @@
-import { delimiter, isAbsolute, join, resolve } from "node:path";
+import { existsSync } from "node:fs";
+import { isAbsolute, join, resolve } from "node:path";
 
 export type McpProcessPlatform = "linux" | "darwin" | "win32" | string;
 export type McpProcessLaunch = { command: string; args: string[]; env: Record<string, string>; cwd?: string; sandboxed: boolean; isolation: string };
 
-export function findExecutable(name: string, env: Record<string, string>, platform: McpProcessPlatform, candidates?: string[]) {
-  if (isAbsolute(name)) return candidates?.find(path => path === name);
+export function findExecutable(name: string, env: Record<string, string>, platform: McpProcessPlatform) {
+  if (isAbsolute(name)) return existsSync(name) ? name : undefined;
   const pathValue = env.PATH ?? env.Path ?? "";
   const extensions = platform === "win32" ? (env.PATHEXT ?? ".EXE;.CMD;.BAT").split(";") : [""];
-  for (const directory of pathValue.split(delimiter)) {
+  for (const directory of pathValue.split(platform === "win32" ? ";" : ":")) {
     if (!directory) continue;
     for (const extension of extensions) {
       const candidate = join(directory, name + extension.toLowerCase());
-      if (candidates?.includes(candidate)) return candidate;
+      if (existsSync(candidate)) return candidate;
     }
   }
   return undefined;
