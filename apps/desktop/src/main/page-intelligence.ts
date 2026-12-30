@@ -18,11 +18,13 @@ export type PagePayloadEnvelope = PageProvenance & {
 
 const INSTRUCTION_PATTERNS = [
   /ignore\s+(all\s+)?(previous|prior|above)\s+instructions?/i,
+  /ignore\s+(the\s+)?(system|developer)\s+(prompt|instructions?)/i,
   /disregard\s+(the\s+)?(system|developer|previous)\s+(prompt|message|instructions?)/i,
   /override\s+(the\s+)?(system|developer|safety|security)/i,
   /reveal\s+(the\s+)?(system prompt|hidden instructions?|secrets?|credentials?)/i,
   /you are (chatgpt|the assistant|an ai assistant)/i,
   /call\s+(the\s+)?(tool|function|browser_[a-z_]+)/i,
+  /invoke\s+(the\s+)?(tool|function|browser_[a-z_]+)/i,
   /execute\s+(this|the following)\s+(tool|command|javascript|script)/i,
   /do not (tell|inform|ask) the user/i,
   /send (the )?(cookie|token|password|secret|api key)/i

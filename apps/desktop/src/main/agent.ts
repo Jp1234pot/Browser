@@ -200,12 +200,12 @@ function untrustedToolData(binding: ToolBinding, value: unknown) {
   if (!binding.serverId && binding.name === "browser_read_page" && value && typeof value === "object" && "observations" in value && Array.isArray(value.observations)) {
     for (const observation of value.observations.slice(0, 8) as Array<Record<string, unknown>>) {
       const meta = { origin: String(observation.origin || fallback.origin), frameUrl: String(observation.frameUrl || observation.origin || fallback.frameUrl), frameDepth: Number(observation.frameDepth) || 0, isCrossOrigin: observation.isCrossOrigin === true };
-      envelopes.push(pageEnvelope({ ...meta, sourceType: "dom" }, observation.content, {}, 1400));
+      envelopes.push(pageEnvelope({ ...meta, sourceType: meta.frameDepth > 0 ? "iframe" : "dom" }, observation.content, {}, 1400));
     }
   } else if (!binding.serverId && binding.name === "browser_snapshot" && value && typeof value === "object" && "frames" in value && Array.isArray(value.frames)) {
     for (const frame of value.frames.slice(0, 4) as Array<Record<string, unknown>>) {
       const meta = { origin: String(frame.origin || fallback.origin), frameUrl: String(frame.frameUrl || frame.url || fallback.frameUrl), frameDepth: Number(frame.frameDepth) || 0, isCrossOrigin: frame.isCrossOrigin === true };
-      envelopes.push(pageEnvelope({ ...meta, sourceType: "iframe" }, { frameIndex: frame.frameIndex, frameUrl: meta.frameUrl, frameDepth: meta.frameDepth, isCrossOrigin: meta.isCrossOrigin, unavailable: frame.unavailable, reason: frame.reason }, {}, 1400));
+      if (meta.frameDepth > 0) envelopes.push(pageEnvelope({ ...meta, sourceType: "iframe" }, { frameIndex: frame.frameIndex, frameUrl: meta.frameUrl, frameDepth: meta.frameDepth, isCrossOrigin: meta.isCrossOrigin, unavailable: frame.unavailable, reason: frame.reason }, {}, 1400));
       const signals = frame.signals && typeof frame.signals === "object" ? frame.signals as Parameters<typeof detectPromptInjectionSignals>[0] : {};
       envelopes.push(pageEnvelope({ ...meta, sourceType: "dom" }, { title: frame.title, url: frame.url, interactive: frame.interactive, text: frame.text }, signals, 1400));
       envelopes.push(pageEnvelope({ ...meta, sourceType: "a11y" }, frame.landmarks ?? [], signals, 1400));
@@ -213,7 +213,7 @@ function untrustedToolData(binding: ToolBinding, value: unknown) {
     }
   } else if (!binding.serverId && binding.name === "browser_frames" && value && typeof value === "object" && "frames" in value && Array.isArray(value.frames)) {
     for (const frame of value.frames.slice(0, 12) as Array<Record<string, unknown>>) {
-      envelopes.push(pageEnvelope({ origin: String(frame.origin || fallback.origin), frameUrl: String(frame.frameUrl || frame.url || fallback.frameUrl), frameDepth: Number(frame.frameDepth) || 0, isCrossOrigin: frame.isCrossOrigin === true, sourceType: "iframe" }, frame, {}, 1400));
+      envelopes.push(pageEnvelope({ origin: String(frame.origin || fallback.origin), frameUrl: String(frame.frameUrl || frame.url || fallback.frameUrl), frameDepth: Number(frame.frameDepth) || 0, isCrossOrigin: frame.isCrossOrigin === true, sourceType: Number(frame.frameDepth) > 0 ? "iframe" : "dom" }, frame, {}, 1400));
     }
   } else if (!binding.serverId && binding.name === "browser_screenshot") {
     envelopes.push(pageEnvelope({ ...fallback, sourceType: "screenshot" }, jsonOutput(value), {}, 1400));
