@@ -48,6 +48,8 @@ public static class BrowserMcpJobRunner {
   }
   [DllImport("kernel32.dll", EntryPoint="SetInformationJobObject", SetLastError=true)]
   static extern bool SetCpuRateInformation(IntPtr job, int infoClass, ref CpuRateControl info, uint length);
+  [DllImport("kernel32.dll")]
+  static extern IntPtr GetCurrentProcess();
   [DllImport("kernel32.dll", SetLastError=true)]
   static extern bool AssignProcessToJobObject(IntPtr job, IntPtr process);
   [DllImport("kernel32.dll", SetLastError=true)]
@@ -84,6 +86,8 @@ public static class BrowserMcpJobRunner {
       cpu.CpuRate = 5000;
       if (!SetCpuRateInformation(job, 15, ref cpu, (uint)Marshal.SizeOf(typeof(CpuRateControl))))
         throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
+      if (!AssignProcessToJobObject(job, GetCurrentProcess()))
+        throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
 
       var start = new ProcessStartInfo();
       start.FileName = command;
@@ -97,11 +101,6 @@ public static class BrowserMcpJobRunner {
       using (var child = new Process()) {
         child.StartInfo = start;
         if (!child.Start()) throw new InvalidOperationException("Could not start MCP process");
-        if (!AssignProcessToJobObject(job, child.Handle)) {
-          int error = Marshal.GetLastWin32Error();
-          try { child.Kill(); } catch {}
-          throw new System.ComponentModel.Win32Exception(error);
-        }
         Task input = Console.OpenStandardInput().CopyToAsync(child.StandardInput.BaseStream).ContinueWith(t => { try { child.StandardInput.Close(); } catch {} });
         Task output = child.StandardOutput.BaseStream.CopyToAsync(Console.OpenStandardOutput());
         Task errorOutput = child.StandardError.BaseStream.CopyToAsync(Console.OpenStandardError());
