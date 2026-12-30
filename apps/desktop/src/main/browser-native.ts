@@ -94,7 +94,7 @@ function frameDepth(frame: Electron.WebFrameMain) {
 function provenance(frameUrl: string, mainUrl: string, depth: number) {
   const originOf = (value: string) => { try { const url = new URL(value); return ["http:", "https:"].includes(url.protocol) ? url.origin : null; } catch { return null; } };
   const origin = originOf(frameUrl), main = originOf(mainUrl);
-  return { origin: origin ?? "opaque", frameDepth: depth, isCrossOrigin: origin && main ? origin !== main : null };
+  return { origin: origin ?? "opaque", frameUrl, frameDepth: depth, isCrossOrigin: Boolean(origin && main && origin !== main) };
 }
 const refRuntime = `(() => {
   const root = window;
@@ -178,7 +178,21 @@ async function snapshot(page: Page, args: Record<string, unknown>) {
           return { refId: ref, role, name, text, tag: el.tagName.toLowerCase(), type: el.type || null, disabled: !!el.disabled, checked: !!el.checked, value: (el.type === "password" ? "[redacted]" : String(el.value || "").slice(0,200)), href: el.href || null, selector: el.id ? "#" + CSS.escape(el.id) : null, parentRole: el.parentElement?.getAttribute("role") || null };
         });
         const tree = Array.from(document.querySelectorAll("main,nav,header,footer,[role=main],[role=navigation],[role=dialog],[role=region],h1,h2,h3")).slice(0,200).map(el => ({ role: el.getAttribute("role") || el.tagName.toLowerCase(), name: (el.getAttribute("aria-label") || el.innerText || "").trim().replace(/\\s+/g," ").slice(0,300) }));
-        return { title: document.title, url: location.href, documentGeneration: state.generation, interactive: items, landmarks: tree, text: (document.body?.innerText || "").slice(0,12000) };
+        const ariaText = Array.from(document.querySelectorAll("[aria-label],[aria-description],[title]")).slice(0,300).map(el => [el.getAttribute("aria-label"),el.getAttribute("aria-description"),el.getAttribute("title")].filter(Boolean).join(" ").slice(0,500)).filter(Boolean);
+        const altText = Array.from(document.querySelectorAll("img[alt],area[alt],input[alt]")).slice(0,200).map(el => (el.getAttribute("alt") || "").slice(0,500)).filter(Boolean);
+        const webmcpNodes = Array.from(document.querySelectorAll("[data-webmcp-tool],[data-webmcp],[data-webmcp-description],[webmcp-tool],[webmcp_description]")).slice(0,100).map(el => ({ tag: el.tagName.toLowerCase(), attributes: Object.fromEntries(Array.from(el.attributes).filter(attr => /webmcp/i.test(attr.name)).slice(0,20).map(attr => [attr.name,attr.value.slice(0,1000)])), text: (el.textContent || "").trim().slice(0,1000) }));
+        const webmcpText = webmcpNodes.flatMap(item => [...Object.values(item.attributes), item.text]).filter(Boolean);
+        const hiddenDomText = [], offscreenText = [];
+        for (const el of Array.from(document.querySelectorAll("body *")).slice(0,4000)) {
+          const value = (el.childElementCount === 0 ? el.textContent : "").trim().replace(/\\s+/g," ").slice(0,500);
+          if (!value) continue;
+          const style = getComputedStyle(el), rect = el.getBoundingClientRect();
+          if (style.display === "none" || style.visibility === "hidden" || Number(style.opacity) <= 0.01 || el.getAttribute("aria-hidden") === "true") hiddenDomText.push(value);
+          else if (rect.bottom < -100 || rect.right < -100 || rect.top > innerHeight + 100 || rect.left > innerWidth + 100) offscreenText.push(value);
+          if (hiddenDomText.length >= 100 && offscreenText.length >= 100) break;
+        }
+        const signals = { hiddenDomText: hiddenDomText.slice(0,100), offscreenText: offscreenText.slice(0,100), ariaText, altText, webmcpText };
+        return { title: document.title, url: location.href, documentGeneration: state.generation, interactive: items, landmarks: tree, text: (document.body?.innerText || "").slice(0,12000), webmcp: webmcpNodes, signals };
       })()`) as { interactive: unknown[]; [key: string]: unknown };
       if (frame.url !== frameUrl) throw new Error("Frame navigated while snapshot was being collected.");
       remainingNodes -= result.interactive.length;
