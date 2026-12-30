@@ -19,8 +19,13 @@ export class AgentCassette {
   private head = "0".repeat(64);
   private bytes = 0;
   truncated = false;
+  readonly sessionId: string;
+  readonly runId: string;
 
-  constructor(readonly sessionId: string, readonly runId: string) {}
+  constructor(sessionId: string, runId: string) {
+    this.sessionId = sessionId;
+    this.runId = runId;
+  }
 
   private append(payload: CassettePayload) {
     if (this.records.length >= MAX_CASSETTE_RECORDS) { this.truncated = true; return false; }
