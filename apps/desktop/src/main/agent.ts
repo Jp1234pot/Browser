@@ -308,11 +308,15 @@ async function executeBinding(binding: ToolBinding, args: Record<string, unknown
     }
     if (!consumeCapability(capability, { runId, origin: binding.domain, toolNamespace: "browser:" + binding.name, argsHash: hashArguments(args) })) throw new Error("Tool call capability is invalid, expired, or already consumed.");
     if (binding.name === "ask_human") return await humanQuestions.ask(runId, callId, String(args.question ?? ""), controller.signal, notice => emit({ type: "human-question", ...notice }));
-    const call = isNativeBrowserTool(binding.name)
-      ? (binding.name === "browser_tabs" || binding.name === "browser_hover")
-          ? callNativeBrowserTool(binding.name, args, controller.signal, binding.targetTabId)
-          : withBrowserMutationEvidence(binding.targetTabId, binding.name, () => callNativeBrowserTool(binding.name, args, controller.signal, binding.targetTabId)))
-      : callBrowserTool(binding.name, args, controller.signal, binding.targetTabId, binding.domain);
+    let call: Promise<unknown>;
+    if (isNativeBrowserTool(binding.name)) {
+      const nativeCall = () => callNativeBrowserTool(binding.name, args, controller.signal, binding.targetTabId);
+      call = binding.name === "browser_tabs" || binding.name === "browser_hover"
+        ? nativeCall()
+        : withBrowserMutationEvidence(binding.targetTabId, binding.name, nativeCall);
+    } else {
+      call = callBrowserTool(binding.name, args, controller.signal, binding.targetTabId, binding.domain);
+    }
     return await Promise.race([call, stopped]);
   } finally {
     clearTimeout(timer);
