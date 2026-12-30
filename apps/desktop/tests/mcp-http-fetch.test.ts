@@ -61,3 +61,28 @@ test("pinned MCP fetch refuses redirects instead of forwarding credentials", asy
     await server.close();
   }
 });
+
+test("pinned MCP fetch enforces the response limit for chunked bodies", async () => {
+  const server = await startServer((_request, response) => {
+    response.writeHead(200, { "content-type": "application/octet-stream", "transfer-encoding": "chunked" });
+    response.end(Buffer.alloc(1024 * 1024 + 128, 120));
+  });
+  try {
+    const response = await createPinnedMcpFetch(server.url)(server.url);
+    await assert.rejects(response.arrayBuffer(), /response exceeds the 1 MB limit/);
+  } finally {
+    await server.close();
+  }
+});
+
+test("pinned MCP fetch rejects oversized declared response lengths before reading", async () => {
+  const server = await startServer((_request, response) => {
+    response.writeHead(200, { "content-length": String(1024 * 1024 + 1) });
+    response.end("x");
+  });
+  try {
+    await assert.rejects(createPinnedMcpFetch(server.url)(server.url), /response exceeds the 1 MB limit/);
+  } finally {
+    await server.close();
+  }
+});
