@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import type { BrowserTab } from "@browser/shared";
 import type { Session, WebContents } from "electron";
-import { buildMutationEvidence, type MutationEvidence, type MutationSnapshot } from "./browser-mutation";
+import { buildMutationEvidence, type MutationEvidence, type MutationSnapshot } from "./browser-mutation.ts";
 
 type ActivePage = { state: BrowserTab; webContents: WebContents; session: Session };
 type BrowserMutationResult = { __browserMutation: true; value: unknown; evidence?: MutationEvidence; captureError?: string };
