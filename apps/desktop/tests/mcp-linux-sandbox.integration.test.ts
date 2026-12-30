@@ -9,7 +9,7 @@ import { buildMcpProcessLaunch, findExecutable } from "../src/main/mcp-process.t
 
 const proxyPath = resolve("apps/desktop/dist-electron/main/mcp-stdio-proxy.js");
 const bridgePath = resolve("apps/desktop/dist-electron/main/mcp-egress-bridge.js");
-const fixturePath = resolve("apps/desktop/tests/fixtures/mcp-linux-sandbox-probe.mjs");
+const fixturePath = "/workspace/apps/desktop/tests/fixtures/mcp-linux-sandbox-probe.mjs";
 const linuxTools = {
   bwrap: findExecutable("bwrap", process.env, "linux"),
   prlimit: findExecutable("prlimit", process.env, "linux"),
