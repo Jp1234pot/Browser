@@ -1,6 +1,7 @@
 param(
-  [string]$Command = "",
-  [string]$WorkingDirectory = "",
+  [Parameter(Position=0)][string]$Command = "",
+  [Parameter(Position=1)][string]$WorkingDirectory = "",
+  [Parameter(Position=2, ValueFromRemainingArguments=$true)][string[]]$TargetArguments = @(),
   [switch]$Bootstrap,
   [string]$GatePath = "",
   [string]$SpecPath = ""
@@ -158,6 +159,6 @@ if ($Bootstrap) {
   if ($parts.Length -gt 2) { $targetArgs = [string[]]$parts[2..($parts.Length - 1)] }
   $code = [BrowserMcpJobRunner]::RunTarget($parts[0], $targetArgs, $parts[1])
 } else {
-  $code = [BrowserMcpJobRunner]::Run($Command, [string[]]$args, $WorkingDirectory, $PSCommandPath)
+  $code = [BrowserMcpJobRunner]::Run($Command, $TargetArguments, $WorkingDirectory, $PSCommandPath)
 }
 exit $code
