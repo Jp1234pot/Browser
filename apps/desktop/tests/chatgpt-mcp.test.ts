@@ -17,6 +17,8 @@ test("ChatGPT MCP origin validation rejects untrusted browser origins", () => {
   assert.equal(isAllowedChatGPTOrigin(undefined), true);
   assert.equal(isAllowedChatGPTOrigin("http://localhost:6274"), true);
   assert.equal(isAllowedChatGPTOrigin("http://127.0.0.1:6274"), true);
+  assert.equal(isAllowedChatGPTOrigin("https://chatgpt.com"), true);
+  assert.equal(isAllowedChatGPTOrigin("https://chat.openai.com"), true);
   assert.equal(isAllowedChatGPTOrigin("https://evil.example"), false);
   assert.equal(isAllowedChatGPTOrigin("null"), false);
 });

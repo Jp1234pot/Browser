@@ -1,4 +1,4 @@
-const ALLOWED_ORIGINS = new Set(["http://localhost:6274", "http://127.0.0.1:6274"]);
+const ALLOWED_ORIGINS = new Set(["http://localhost:6274", "http://127.0.0.1:6274", "https://chatgpt.com", "https://chat.openai.com"]);
 
 export function isAllowedChatGPTHost(value: string | undefined) {
   if (!value || value.length > 128) return false;
