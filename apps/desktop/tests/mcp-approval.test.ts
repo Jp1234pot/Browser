@@ -131,6 +131,10 @@ test("circuit breaker stops repeated calls and hash-chain traces verify tamperin
   for (let i = 0; i < 3; i++) assert.equal(breaker.observe("same-call"), false);
   assert.equal(breaker.observe("same-call"), true);
   assert.equal(breaker.isStopped(), true);
+  const authBreaker = new RunCircuitBreaker();
+  assert.equal(authBreaker.observe("auth-1", "MCP_AUTH_401"), false);
+  assert.equal(authBreaker.observe("auth-2", "MCP_AUTH_403"), false);
+  assert.equal(authBreaker.observe("auth-3", "MCP_AUTH_401"), true);
   const trace = new HashChainTrace();
   trace.append({ type: "tool-call", name: "snapshot" });
   trace.append({ type: "approval", decision: "once" });
