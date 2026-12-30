@@ -68,9 +68,11 @@ export class AgentCassette {
   verify() {
     let previousHash = "0".repeat(64);
     let bytes = 0;
-    for (const record of this.records) {
-      if (record.sequence !== bytes && record.sequence !== this.records.indexOf(record) + 1) return false;
+    for (let index = 0; index < this.records.length; index++) {
+      const record = this.records[index];
+      if (!record || record.sequence !== index + 1 || !record.payload || typeof record.payload !== "object") return false;
       const serialized = JSON.stringify(record.payload);
+      if (typeof serialized !== "string") return false;
       const expected = createHash("sha256").update(previousHash + "\n" + record.sequence + "\n" + serialized).digest("hex");
       if (record.previousHash !== previousHash || record.hash !== expected) return false;
       bytes += Buffer.byteLength(serialized, "utf8");
