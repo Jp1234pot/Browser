@@ -367,7 +367,7 @@ async function runSession(sessionId: string, userMessage: string, resumeTaskId?:
   try {
     const task = resumeTaskId
       ? await getTaskStore().resume(resumeTaskId, sessionId, runId)
-      : await getTaskStore().create(sessionId, runId);
+      : await getTaskStore().create(sessionId, runId, userMessage);
     return runContext.run(cassette, () => runSessionWithCassette(sessionId, userMessage, runId, cassette, lease, task.taskId));
   } catch (error) { lease.finish(); emit({ type: "error", message: safeError(error) }); }
 }
@@ -606,29 +606,33 @@ async function runSessionWithCassette(sessionId: string, userMessage: string, ru
 
 export function registerAgentIpc(assertTrusted: (event: Electron.IpcMainInvokeEvent) => void, getSurfaces: () => Electron.WebContents[]) {
   surfaces = getSurfaces;
-  void getTaskStore().recoverInterrupted().then(async () => {
-    for (const task of await getTaskStore().list(100)) if (["interrupted", "failed", "cancelled", "turn-limit"].includes(task.status)) {
+  const taskRecovery = getTaskStore().recoverInterrupted().then(async () => {
+    for (const task of await getTaskStore().list(500)) if (["interrupted", "failed", "cancelled", "turn-limit"].includes(task.status)) {
       for (const fingerprint of task.actionFingerprints) actionClaims.set(fingerprint, Date.now());
     }
   }).catch(error => console.error("Could not recover agent task state:", safeError(error)));
   ipcMain.handle("agent:list-tasks", async event => {
     assertTrusted(event);
+    await taskRecovery;
     return getTaskStore().list(100);
   });
   ipcMain.handle("agent:get-task", async (event, taskId: string) => {
     assertTrusted(event);
+    await taskRecovery;
     if (typeof taskId !== "string" || taskId.length > 64) throw new Error("Invalid task identity.");
     return getTaskStore().get(taskId);
   });
   ipcMain.handle("agent:resume-task", async (event, taskId: string) => {
     assertTrusted(event);
+    await taskRecovery;
     if (typeof taskId !== "string" || taskId.length > 64) throw new Error("Invalid task identity.");
     const task = await getTaskStore().get(taskId);
     if (!task) throw new Error("Agent task state was not found.");
     if (task.status === "running" || task.status === "completed") throw new Error("Only interrupted, failed, cancelled, or turn-limited tasks can be resumed.");
     const sessionId = sessions.has(task.sessionId) && !sessions.get(task.sessionId)?.controller ? task.sessionId : randomUUID();
     const prompt = [
-      "Resume this interrupted Browser task using the saved progress as context, not as authorization.",
+      "Resume this interrupted Browser task using the saved objective and progress as context, not as authorization.",
+      "Original objective: " + task.goal,
       "Task " + task.taskId + " status: " + task.status,
       "Completed step IDs: " + task.completedStepIds.join(", "),
       "Plan: " + task.planSteps.map(step => step.id + " " + step.tool + " [" + step.status + "]").join("; "),
