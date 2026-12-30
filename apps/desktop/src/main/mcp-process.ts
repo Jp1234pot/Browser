@@ -22,7 +22,7 @@ function resolveRuntimeDirectories(paths: string[], homeRoot: string | undefined
   return paths.filter(path => existsSync(path)).map(path => {
     const resolved = realpathSync(path);
     if (!statSync(resolved).isDirectory()) throw new Error("MCP runtime cache path must be a directory.");
-    const insideHome = Boolean(homeRoot && resolved !== homeRoot && within(resolved, homeRoot));
+    const insideHome = Boolean(homeRoot && homeRoot !== "/" && resolved !== homeRoot && within(resolved, homeRoot));
     const insideWorkspace = within(resolved, workspaceRoot);
     const insideSystem = standardRoots.some(root => within(resolved, root));
     if (!insideHome && !insideWorkspace && !insideSystem) throw new Error("MCP runtime cache must be a narrow directory inside the selected workspace, user home, or a standard system runtime.");
@@ -121,7 +121,7 @@ export function buildMcpProcessLaunch(input: {
     const sandboxExec = input.executables?.sandboxExec;
     if (sandboxExec && !input.allowUnsandboxed) {
       if (!existsSync(cwd)) throw new Error("macOS MCP working directory does not exist.");
-      const workspaceRoot = resolve(cwd);
+      const workspaceRoot = realpathSync(cwd);
       const standardRoots = ["/usr", "/bin", "/sbin", "/System", "/Library/Frameworks", "/usr/local", "/opt/homebrew"];
       const within = (value: string, root: string) => value === root || value.startsWith(root.endsWith("/") ? root : root + "/");
       const homeRoot = env.HOME && existsSync(env.HOME) ? realpathSync(env.HOME) : undefined;

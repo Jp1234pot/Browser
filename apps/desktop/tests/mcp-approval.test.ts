@@ -193,6 +193,9 @@ test("MCP runtime cache mounts cannot expose the entire home directory", () => {
   };
   assert.throws(() => buildMcpProcessLaunch({ ...shared, platform: "linux" }), /narrow directory/);
   assert.throws(() => buildMcpProcessLaunch({ ...shared, platform: "darwin", executables: { sandboxExec: "/usr/bin/sandbox-exec" } }), /narrow directory/);
+  const rootHome = { ...shared, env: { ...shared.env, HOME: "/" }, runtimeDirectories: ["/etc"] };
+  assert.throws(() => buildMcpProcessLaunch({ ...rootHome, platform: "linux" }), /narrow directory/);
+  assert.throws(() => buildMcpProcessLaunch({ ...rootHome, platform: "darwin", executables: { sandboxExec: "/usr/bin/sandbox-exec" } }), /narrow directory/);
 });
 
 test("Windows MCP launch uses a Job Object wrapper rather than an unsupervised child", () => {
