@@ -1,5 +1,6 @@
 import { app, ipcMain } from "electron";
 import { randomUUID } from "node:crypto";
+import { consumeCapability, hashArguments, issueCapability, validateToolArguments } from "./mcp-security";
 import { chmod, mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
@@ -29,7 +30,6 @@ type ApprovalDecision = "once" | "allow" | "deny";
 type RiskKind = McpRiskKind;
 type PendingMcpApproval = { resolve: (decision: ApprovalDecision) => void; timer: NodeJS.Timeout; signal?: AbortSignal; abort?: () => void };
 const pendingApprovals = new Map<string, PendingMcpApproval>();
-const sessionGrants = new Set<string>();
 export class McpToolCallError extends Error {
   constructor(public readonly code: string, message: string) { super(message); this.name = "McpToolCallError"; }
 }
@@ -132,20 +132,27 @@ async function authorizeMcpCall(entry: Entry, name: string, args: Record<string,
   const allowed = domainRules("BROWSER_MCP_DOMAIN_ALLOWLIST");
   if (findDeniedOrigin(targetOrigins, denied)) throw new McpToolCallError("MCP_DOMAIN_BLOCKED", "A target domain is blocked by the MCP domain denylist.");
   const outsideAllowlist = Boolean(allowed.length && (!targetOrigins.length || targetOrigins.some(origin => !allowed.some(rule => matchesDomain(origin, rule)))));
-  const mustPrompt = riskRequiresPrompt(risk) || outsideAllowlist;
-  if (!mustPrompt) return;
-  const sessionEligible = Boolean(targetOrigins.length === 1 && targetOrigin && risk === "write" && !outsideAllowlist);
-  const grantKey = targetOrigin ? approvalScope(targetOrigin, risk) : "";
-  if (sessionEligible && sessionGrants.has(grantKey)) return;
-  const reason = risk === "code" ? "Arbitrary code execution is high risk. This call can only be approved once." :
-    risk === "file" ? "This tool can upload, download, or otherwise transfer files." :
-    risk === "auth" ? "This tool can change authentication or browser storage." :
-    risk === "form" ? "This tool can submit or send form data." :
-    outsideAllowlist ? "The target is outside the configured MCP domain allowlist." :
-    "This tool can modify a page or external state.";
-  const decision = await requestMcpApproval({ serverId: entry.config.id, toolName: name, targetUrl, targetOrigin, risk, reason, allowSession: sessionEligible, argumentsPreview: approvalArguments(args, entry.config), callId }, signal);
-  if (decision === "deny") throw new McpToolCallError("MCP_APPROVAL_DENIED", "The user denied this MCP tool call.");
-  if (decision === "allow" && sessionEligible && grantKey) sessionGrants.add(grantKey);
+  if (riskRequiresPrompt(risk) || outsideAllowlist) {
+    const reason = risk === "code" ? "Arbitrary code execution is high risk. This call can only be approved once." :
+      risk === "file" ? "This tool can upload, download, or otherwise transfer files." :
+      risk === "auth" ? "This tool can change authentication or browser storage." :
+      risk === "form" ? "This tool can submit or send form data." :
+      outsideAllowlist ? "The target is outside the configured MCP domain allowlist." :
+      "This tool can modify a page or external state.";
+    const decision = await requestMcpApproval({ serverId: entry.config.id, toolName: name, targetUrl, targetOrigin, risk, reason, allowSession: false, argumentsPreview: approvalArguments(args, entry.config), callId }, signal);
+    if (decision === "deny") throw new McpToolCallError("MCP_APPROVAL_DENIED", "The user denied this MCP tool call.");
+  }
+  if (signal?.aborted) throw new McpToolCallError("MCP_CALL_CANCELLED", "The MCP tool call was cancelled.");
+  const origin = targetOrigin && targetOrigin !== "Multiple target origins" ? targetOrigin : fallback ? new URL(fallback).origin : "mcp:local:" + entry.config.id;
+  const binding = {
+    runId: callId ?? randomUUID(),
+    origin,
+    toolNamespace: entry.config.id + ":" + name,
+    argsHash: hashArguments(args),
+    expiresAt: Date.now() + 30000
+  };
+  const token = issueCapability(binding);
+  if (!consumeCapability(token, binding)) throw new McpToolCallError("MCP_CAPABILITY_INVALID", "The MCP call capability could not be validated.");
 }
 
 const snapshot = () => [...entries.values()].map(entry => { const value = structuredClone(entry.state); value.primitives = value.primitives.map(item => item.kind === "tool" ? { ...item, enabled: isMcpToolEnabled(value.id, item.name) } : item); return value; });
@@ -347,6 +354,8 @@ export async function callMcpTool(serverId: string, name: string, args: Record<s
   const client = entry.client;
   const primitive = entry.state.primitives.find(item => item.kind === "tool" && item.name === name);
   if (!primitive) throw new McpToolCallError("MCP_TOOL_NOT_FOUND", "Tool not found on this server.");
+  const schemaError = validateToolArguments(args, primitive.inputSchema);
+  if (schemaError) throw new McpToolCallError("MCP_INVALID_ARGUMENTS", schemaError);
   if (!isMcpToolEnabled(serverId, name)) throw new McpToolCallError("MCP_CONSENT_REVOKED", "This MCP tool is not enabled. Opt in through MCP Manager first.");
   if (signal?.aborted) throw new McpToolCallError("MCP_CALL_CANCELLED", "The MCP tool call was cancelled.");
   try {
@@ -498,6 +507,5 @@ export async function shutdownMcpHost() {
   toolCalls.clear();
   for (const pending of pendingApprovals.values()) pending.resolve("deny");
   pendingApprovals.clear();
-  sessionGrants.clear();
   await Promise.all([...entries.values()].map(close));
 }
