@@ -21,6 +21,107 @@ let surfaces: () => Electron.WebContents[] = () => [];
 let writes = Promise.resolve();
 const CONNECT_TIMEOUT = 15000;
 const CALL_TIMEOUT = 60000;
+type ApprovalDecision = "once" | "allow" | "deny";
+type RiskKind = "read" | "write" | "code" | "file" | "auth" | "form";
+type PendingMcpApproval = { resolve: (decision: ApprovalDecision) => void; timer: NodeJS.Timeout; signal?: AbortSignal; abort?: () => void };
+const pendingApprovals = new Map<string, PendingMcpApproval>();
+const sessionGrants = new Set<string>();
+export class McpToolCallError extends Error {
+  constructor(public readonly code: string, message: string) { super(message); this.name = "McpToolCallError"; }
+}
+function domainRules(key: string) {
+  return (process.env[key] ?? "").split(",").map(value => value.trim().toLowerCase()).filter(Boolean);
+}
+function matchesDomain(origin: string, rule: string) {
+  try {
+    const url = new URL(origin);
+    const value = rule.replace(/^https?:\\/\\//, "").replace(/\\/$/, "");
+    if (value.startsWith("*.")) return url.hostname.endsWith(value.slice(1)) && url.hostname !== value.slice(2);
+    return value.includes("://") ? url.origin === new URL(value).origin : url.hostname === value || url.host === value;
+  } catch { return false; }
+}
+function extractTarget(args: Record<string, unknown>, fallback?: string): string | undefined {
+  const candidates: string[] = [];
+  const visit = (value: unknown, key = "", depth = 0) => {
+    if (depth > 5 || candidates.length > 20 || value == null) return;
+    if (typeof value === "string") {
+      if (/url|uri|href|origin|target|address|endpoint|page/i.test(key) || /^https?:\\/\\//i.test(value)) candidates.push(value);
+    } else if (Array.isArray(value)) value.slice(0, 30).forEach(item => visit(item, key, depth + 1));
+    else if (typeof value === "object") for (const [childKey, child] of Object.entries(value as Record<string, unknown>).slice(0, 60)) visit(child, childKey, depth + 1);
+  };
+  visit(args);
+  for (const candidate of candidates) {
+    try { const url = new URL(candidate); if (url.protocol === "http:" || url.protocol === "https:") return url.toString(); } catch {}
+  }
+  if (fallback) { try { const url = new URL(fallback); if (url.protocol === "http:" || url.protocol === "https:") return url.toString(); } catch {} }
+  return undefined;
+}
+function classifyRisk(name: string, annotations?: McpPrimitive["annotations"]): RiskKind {
+  const value = name.toLowerCase();
+  if (/(exec[_:-]?code|execute[_:-]?code|run[_:-]?code|code[_:-]?exec|\\beval(?:uate)?\\b)/i.test(value) || (value.startsWith("playwright:") && /evaluate|execute|eval/i.test(value))) return "code";
+  if (/(upload|download|attach[_:-]?file|set[_:-]?input[_:-]?files|save[_:-]?file)/i.test(value)) return "file";
+  if (/(auth|login|logout|credential|cookie|localstorage|sessionstorage|storage|token|password)/i.test(value)) return "auth";
+  if (/(form[_:-]?submit|submit[_:-]?form|submit|send[_:-]?form)/i.test(value)) return "form";
+  if (value.startsWith("playwright:")) {
+    const action = value.slice("playwright:".length);
+    if (/^(screenshot|snapshot|dom[_:-]?snapshot|text[_:-]?content|get[_:-]?title|get[_:-]?url|inspect|wait[_:-]?for|count|is[_:-]?visible)$/.test(action)) return "read";
+    return "write";
+  }
+  return annotations?.readOnlyHint === true && annotations.destructiveHint !== true ? "read" : "write";
+}
+function riskRequiresPrompt(risk: RiskKind) { return risk !== "read"; }
+function approvalScope(origin: string, risk: RiskKind) { return origin + "|" + risk; }
+function requestMcpApproval(input: { serverId: string; toolName: string; targetUrl?: string; targetOrigin?: string; risk: RiskKind; reason: string; allowSession: boolean }, signal?: AbortSignal): Promise<ApprovalDecision> {
+  const approvalId = randomUUID();
+  for (const contents of surfaces()) if (!contents.isDestroyed()) contents.send(IPC.agentEvent, { type: "mcp-approval", approvalId, ...input });
+  return new Promise((resolve, reject) => {
+    const finish = (decision: ApprovalDecision) => {
+      const pending = pendingApprovals.get(approvalId);
+      if (!pending) return;
+      clearTimeout(pending.timer);
+      if (pending.signal && pending.abort) pending.signal.removeEventListener("abort", pending.abort);
+      pendingApprovals.delete(approvalId);
+      resolve(decision);
+    };
+    const timer = setTimeout(() => {
+      pendingApprovals.delete(approvalId);
+      reject(new McpToolCallError("MCP_APPROVAL_TIMEOUT", "Approval timed out. The tool was not executed."));
+    }, 60000);
+    const abort = () => {
+      pendingApprovals.delete(approvalId);
+      clearTimeout(timer);
+      reject(new McpToolCallError("MCP_APPROVAL_CANCELLED", "Approval was cancelled. The tool was not executed."));
+    };
+    pendingApprovals.set(approvalId, { resolve: finish, timer, signal, abort });
+    signal?.addEventListener("abort", abort, { once: true });
+    if (signal?.aborted) abort();
+  });
+}
+async function authorizeMcpCall(entry: Entry, name: string, args: Record<string, unknown>, primitive: McpPrimitive, signal?: AbortSignal, contextUrl?: string) {
+  const fallback = contextUrl ?? (entry.config.transport === "http" ? entry.config.url : undefined);
+  const targetUrl = extractTarget(args, fallback);
+  let targetOrigin: string | undefined;
+  try { targetOrigin = targetUrl ? new URL(targetUrl).origin : undefined; } catch {}
+  const risk = classifyRisk(name, primitive.annotations);
+  const denied = domainRules("BROWSER_MCP_DOMAIN_DENYLIST");
+  const allowed = domainRules("BROWSER_MCP_DOMAIN_ALLOWLIST");
+  if (targetOrigin && denied.some(rule => matchesDomain(targetOrigin!, rule))) throw new McpToolCallError("MCP_DOMAIN_BLOCKED", "The target domain is blocked by the MCP domain denylist.");
+  const outsideAllowlist = Boolean(targetOrigin && allowed.length && !allowed.some(rule => matchesDomain(targetOrigin!, rule)));
+  const mustPrompt = riskRequiresPrompt(risk) || outsideAllowlist;
+  if (!mustPrompt) return;
+  const sessionEligible = Boolean(targetOrigin && risk === "write" && !outsideAllowlist);
+  const grantKey = targetOrigin ? approvalScope(targetOrigin, risk) : "";
+  if (sessionEligible && sessionGrants.has(grantKey)) return;
+  const reason = risk === "code" ? "Arbitrary code execution is high risk. This call can only be approved once." :
+    risk === "file" ? "This tool can upload, download, or otherwise transfer files." :
+    risk === "auth" ? "This tool can change authentication or browser storage." :
+    risk === "form" ? "This tool can submit or send form data." :
+    outsideAllowlist ? "The target is outside the configured MCP domain allowlist." :
+    "This tool can modify a page or external state.";
+  const decision = await requestMcpApproval({ serverId: entry.config.id, toolName: name, targetUrl, targetOrigin, risk, reason, allowSession: sessionEligible }, signal);
+  if (decision === "deny") throw new McpToolCallError("MCP_APPROVAL_DENIED", "The user denied this MCP tool call.");
+  if (decision === "allow" && sessionEligible && grantKey) sessionGrants.add(grantKey);
+}
 
 const snapshot = () => [...entries.values()].map(entry => { const value = structuredClone(entry.state); value.primitives = value.primitives.map(item => item.kind === "tool" ? { ...item, enabled: isMcpToolEnabled(value.id, item.name) } : item); return value; });
 function publish() {
@@ -215,17 +316,24 @@ async function connect(entry: Entry, retrying = false) {
     schedule(entry);
   }
 }
-export async function callMcpTool(serverId: string, name: string, args: Record<string, unknown>, signal?: AbortSignal) {
+export async function callMcpTool(serverId: string, name: string, args: Record<string, unknown>, signal?: AbortSignal, contextUrl?: string) {
   const entry = requireEntry(serverId);
-  if (JSON.stringify(args ?? {}).length > 64000) throw new Error("MCP tool arguments exceed the 64 KB limit");
-  if (entry.state.status !== "connected" || !entry.client) throw new Error("MCP server is not connected");
-  if (!entry.state.primitives.some(item => item.kind === "tool" && item.name === name)) throw new Error("Tool not found on this server");
+  if (!args || typeof args !== "object" || Array.isArray(args) || JSON.stringify(args).length > 64000) throw new McpToolCallError("MCP_INVALID_ARGUMENTS", "MCP tool arguments are invalid or exceed the 64 KB limit.");
+  if (entry.state.status !== "connected" || !entry.client) throw new McpToolCallError("MCP_UNAVAILABLE", "MCP server is not connected.");
+  const primitive = entry.state.primitives.find(item => item.kind === "tool" && item.name === name);
+  if (!primitive) throw new McpToolCallError("MCP_TOOL_NOT_FOUND", "Tool not found on this server.");
+  if (!isMcpToolEnabled(serverId, name)) throw new McpToolCallError("MCP_CONSENT_REVOKED", "This MCP tool is not enabled. Opt in through MCP Manager first.");
+  if (signal?.aborted) throw new McpToolCallError("MCP_CALL_CANCELLED", "The MCP tool call was cancelled.");
   try {
-    const result = await entry.client.callTool({ name, arguments: args }, { signal });
-    if (JSON.stringify(result).length > 1000000) throw new Error("MCP tool result exceeds the 1 MB limit");
+    await authorizeMcpCall(entry, name, args, primitive, signal, contextUrl);
+    if (signal?.aborted) throw new McpToolCallError("MCP_CALL_CANCELLED", "The MCP tool call was cancelled.");
+    if (entry.state.status !== "connected" || !entry.client || !isMcpToolEnabled(serverId, name)) throw new McpToolCallError("MCP_CONSENT_REVOKED", "MCP server or tool consent changed before dispatch.");
+    const result = await timeout(entry.client.callTool({ name, arguments: args }, { signal }), CALL_TIMEOUT, "MCP tool call");
+    if (JSON.stringify(result).length > 1000000) throw new McpToolCallError("MCP_RESULT_TOO_LARGE", "MCP tool result exceeds the 1 MB limit.");
     return redactMcpValue(result, entry.config);
   } catch (error) {
-    throw new Error(errorText(error, configSecrets(entry.config)));
+    if (error instanceof McpToolCallError) throw error;
+    throw new McpToolCallError(signal?.aborted ? "MCP_CALL_CANCELLED" : "MCP_TOOL_FAILED", errorText(error, configSecrets(entry.config)));
   }
 }
 export function getMcpTool(serverId: string, name: string) {
@@ -311,28 +419,20 @@ export function registerMcpIpc(assertTrusted: (event: Electron.IpcMainInvokeEven
   });
   ipcMain.handle(IPC.mcpCallTool, async (event, id: string, name: string, args: Record<string, unknown>, requestId: string) => {
     assertTrusted(event);
-    const entry = requireEntry(id);
-    if (JSON.stringify(args ?? {}).length > 64000) throw new Error("MCP tool arguments exceed the 64 KB limit");
-    if (entry.state.status !== "connected" || !entry.client) throw new Error("MCP server is not connected");
-    const primitive = entry.state.primitives.find(item => item.kind === "tool" && item.name === name);
-    if (!primitive) throw new Error("Tool not found on this server");
-    if (!isMcpToolEnabled(id, name)) throw new Error("This MCP tool is not enabled. Opt in through MCP Manager first.");
-    if (primitive.annotations?.readOnlyHint !== true || primitive.annotations?.destructiveHint === true) {
-      throw new Error("Manual testing is limited to explicitly read-only tools. Use the assistant chat to approve mutating or unannotated tools.");
-    }
+    if (typeof requestId !== "string" || !requestId || requestId.length > 120) throw new Error("Invalid MCP request id");
     if (toolCalls.has(requestId)) throw new Error("Duplicate tool call id");
     const controller = new AbortController();
     toolCalls.set(requestId, controller);
-    const timer = setTimeout(() => controller.abort("Tool call timed out"), CALL_TIMEOUT);
     const started = Date.now();
     try {
-      if (JSON.stringify(args ?? {}).length > 64000) throw new Error("MCP tool arguments exceed the 64 KB limit");
-      const result = await entry.client.callTool({ name, arguments: args }, { signal: controller.signal });
-      if (JSON.stringify(result).length > 1000000) throw new Error("MCP tool result exceeds the 1 MB IPC limit");
-      return { result: redactMcpValue(result, entry.config), durationMs: Date.now() - started };
-    } catch (error) {
-      throw new Error(errorText(error, configSecrets(entry.config)));
-    } finally { clearTimeout(timer); toolCalls.delete(requestId); }
+      const result = await callMcpTool(id, name, args, controller.signal);
+      return { result, durationMs: Date.now() - started };
+    } finally { toolCalls.delete(requestId); }
+  });
+  ipcMain.handle(IPC.mcpApprove, (event, approvalId: string, decision: ApprovalDecision) => {
+    assertTrusted(event);
+    if (typeof approvalId !== "string" || !["once", "allow", "deny"].includes(decision)) throw new Error("Invalid MCP approval decision");
+    pendingApprovals.get(approvalId)?.resolve(decision);
   });
   ipcMain.handle(IPC.mcpCancelTool, (event, requestId: string) => {
     assertTrusted(event);
@@ -342,5 +442,8 @@ export function registerMcpIpc(assertTrusted: (event: Electron.IpcMainInvokeEven
 export async function shutdownMcpHost() {
   for (const controller of toolCalls.values()) controller.abort("Browser is shutting down");
   toolCalls.clear();
+  for (const pending of pendingApprovals.values()) pending.resolve("deny");
+  pendingApprovals.clear();
+  sessionGrants.clear();
   await Promise.all([...entries.values()].map(close));
 }
