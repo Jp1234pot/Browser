@@ -343,10 +343,13 @@ export async function callNativeBrowserTool(name: string, args: Record<string, u
       return rows.map(row => {
         const link = row.querySelector("a.result__a, a.result-link, h2 a");
         const snippet = row.querySelector(".result__snippet, .result-snippet");
-        return link ? { title: (link.innerText || link.textContent || "").trim().slice(0,500), url: link.href, snippet: (snippet?.innerText || snippet?.textContent || "").trim().slice(0,2000) } : null;
+        if (!link) return null;
+        let url = link.href;
+        try { url = new URL(url).searchParams.get("uddg") || url; } catch { /* Keep the observed result URL. */ }
+        return { title: (link.innerText || link.textContent || "").trim().slice(0,500), url, snippet: (snippet?.innerText || snippet?.textContent || "").trim().slice(0,2000) };
       }).filter(Boolean);
     })()`) as Array<{ title: string; url: string; snippet: string }>;
-    return { query, provider: "browser-tab", results: raw.filter(item => /^https?:\\/\\//i.test(item.url)).slice(0, 30).map(item => ({ ...item, provider: "browser-tab" })) };
+    return { query, provider: "browser-tab", results: raw.filter(item => { try { return ["http:", "https:"].includes(new URL(item.url).protocol); } catch { return false; } }).slice(0, 30).map(item => ({ ...item, provider: "browser-tab" })) };
   }
   if (name === "browser_extract_page") {
     const maxChars = Math.max(500, Math.min(100000, Number(args.maxChars) || 30000));
