@@ -18,6 +18,7 @@ let window: BaseWindow;
 let chrome: WebContentsView;
 let sidebar: WebContentsView;
 let activeTabId: TabId | null = null;
+const agentReturnTabs = new Map<TabId, TabId | null>();
 let restoringTabs = false;
 let chromeHeight = CHROME_HEIGHT;
 
@@ -53,6 +54,11 @@ function assertTrustedShell(event: Electron.IpcMainInvokeEvent): void {
 function snapshot(): BrowserTab[] {
   return [...tabs.values()].map(({ state }) => ({ ...state, active: state.id === activeTabId }));
 }
+function persistTabs() {
+  const normalTabs = [...tabs.values()].filter(item => !item.state.agent).map(item => item.state);
+  const savedActiveId = activeTabId && tabs.get(activeTabId)?.state.agent ? agentReturnTabs.get(activeTabId) ?? null : activeTabId;
+  saveTabs(normalTabs, savedActiveId && normalTabs.some(tab => tab.id === savedActiveId) ? savedActiveId : normalTabs[0]?.id ?? null);
+}
 
 function layout(): void {
   if (!window || window.isDestroyed()) return;
@@ -74,7 +80,7 @@ function raiseApplicationSurfaces(): void {
 }
 
 function publishTabs(): void {
-  if (!restoringTabs) saveTabs([...tabs.values()].map(item => item.state), activeTabId);
+  if (!restoringTabs && !agent) persistTabs();
   const state = snapshot();
   if (!chrome.webContents.isDestroyed()) chrome.webContents.send(IPC.tabsChanged, state);
   if (!sidebar.webContents.isDestroyed()) sidebar.webContents.send(IPC.tabsChanged, state);
@@ -94,11 +100,11 @@ function safeWebContents(view: WebContentsView): void {
   });
 }
 
-async function createTab(options: CreateTabOptions = {}, restored?: { id: string; title: string }): Promise<BrowserTab> {
+async function createTab(options: CreateTabOptions = {}, restored?: { id: string; title: string }, agent = false): Promise<BrowserTab> {
   if (!options || typeof options !== "object" || Array.isArray(options) || (options.url !== undefined && (typeof options.url !== "string" || options.url.length > 8192)) || (options.active !== undefined && typeof options.active !== "boolean")) throw new Error("Invalid tab options");
   if (!restored && tabs.size >= 100) throw new Error("The maximum of 100 open tabs has been reached");
   const id = restored?.id ?? randomUUID();
-  const ses = session.fromPartition(`persist:browser-tab-${id}`);
+  const ses = session.fromPartition(agent ? `agent-${id}` : `persist:browser-tab-${id}`);
   const view = new WebContentsView({
     webPreferences: {
       session: ses,
@@ -116,14 +122,15 @@ async function createTab(options: CreateTabOptions = {}, restored?: { id: string
     loading: Boolean(options.url),
     canGoBack: false,
     canGoForward: false,
-    active: false
+    active: false,
+    ...(agent ? { agent: true } : {})
   };
   tabs.set(id, { state, view, session: ses });
   window.contentView.addChildView(view);
   safeWebContents(view);
   view.webContents.on("page-title-updated", (_event, title) => {
     state.title = title;
-    updateVisitTitle(state.url, title);
+    if (!agent) updateVisitTitle(state.url, title);
     publishTabs();
   });
   view.webContents.on("did-start-loading", () => {
@@ -140,7 +147,7 @@ async function createTab(options: CreateTabOptions = {}, restored?: { id: string
   });
   view.webContents.on("did-navigate", (_event, url) => {
     state.url = url;
-    if (!restoringTabs) recordVisit(url, state.title || url);
+    if (!restoringTabs && !agent) recordVisit(url, state.title || url);
     state.canGoBack = view.webContents.navigationHistory.canGoBack();
     state.canGoForward = view.webContents.navigationHistory.canGoForward();
     publishTabs();
@@ -153,7 +160,7 @@ async function createTab(options: CreateTabOptions = {}, restored?: { id: string
     }
   });
   if (options.active !== false || !activeTabId) activeTabId = id;
-  if (!restoringTabs) saveTabs([...tabs.values()].map(item => item.state), activeTabId);
+  if (!restoringTabs && !agent) persistTabs();
   raiseApplicationSurfaces();
   if (options.url) await view.webContents.loadURL(state.url);
   publishTabs();
@@ -191,17 +198,23 @@ function registerIpc(): void {
   ipcMain.handle(IPC.tabsClose, (event, id: TabId) => {
     assertTrustedShell(event);
     const tab = requireTab(id);
-    const evicted = persistClosedTab(tab.state);
+    const restoreTabId = tab.state.agent ? agentReturnTabs.get(id) : null;
+    const evicted = tab.state.agent ? [] : persistClosedTab(tab.state);
     window.contentView.removeChildView(tab.view);
     tab.view.webContents.close();
     tabs.delete(id);
+    if (tab.state.agent) {
+      agentReturnTabs.delete(id);
+      void Promise.all([tab.session.clearStorageData(), tab.session.clearCache()]).catch(() => undefined);
+    }
     for (const evictedId of evicted) {
       const oldSession = session.fromPartition("persist:browser-tab-" + evictedId);
       void Promise.all([oldSession.clearStorageData(), oldSession.clearCache()]).catch(() => undefined);
     }
-    if (activeTabId === id) activeTabId = tabs.keys().next().value ?? null;
+    if (activeTabId === id) activeTabId = restoreTabId && tabs.has(restoreTabId) ? restoreTabId : tabs.keys().next().value ?? null;
     if (!activeTabId) void createTab();
     else tabs.get(activeTabId)?.view.webContents.focus();
+    persistTabs();
     publishTabs();
   });
   ipcMain.handle(IPC.tabsNavigate, async (event, id: TabId, input: string) => {
@@ -295,6 +308,29 @@ async function createWindow(): Promise<void> {
     getActivePage: (tabId?: string) => {
       const active = tabs.get(tabId ?? activeTabId ?? "");
       return active ? { state: active.state, webContents: active.view.webContents } : undefined;
+    },
+    createAgentPage: async (url: string) => {
+      const previousTabId = activeTabId;
+      const initialUrl = url === "about:blank" || isSafeNavigationUrl(url) ? url : "about:blank";
+      const tab = await createTab({ url: initialUrl, active: true }, undefined, true);
+      agentReturnTabs.set(tab.id, previousTabId);
+      persistTabs();
+      return tab.id;
+    },
+    closeAgentPage: async (tabId: string) => {
+      const tab = tabs.get(tabId);
+      if (!tab?.state.agent) return;
+      const restoreTabId = agentReturnTabs.get(tabId);
+      agentReturnTabs.delete(tabId);
+      window.contentView.removeChildView(tab.view);
+      tab.view.webContents.close();
+      tabs.delete(tabId);
+      void Promise.all([tab.session.clearStorageData(), tab.session.clearCache()]).catch(() => undefined);
+      if (activeTabId === tabId) activeTabId = restoreTabId && tabs.has(restoreTabId) ? restoreTabId : tabs.keys().next().value ?? null;
+      if (!activeTabId) await createTab();
+      else tabs.get(activeTabId)?.view.webContents.focus();
+      persistTabs();
+      publishTabs();
     }
   });
   window.on("resize", layout);
@@ -303,6 +339,7 @@ async function createWindow(): Promise<void> {
     trustedShellIds.clear();
     for (const { view } of tabs.values()) view.webContents.close();
     tabs.clear();
+    agentReturnTabs.clear();
     activeTabId = null;
     chrome.webContents.close();
     sidebar.webContents.close();
