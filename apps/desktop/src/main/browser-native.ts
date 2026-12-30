@@ -34,11 +34,11 @@ export const nativeBrowserTools = [
   { name: "browser_fill", description: "Fill an editable control using a document ref, then CSS, role/name, or text fallback.", input_schema: targetSchema({ value: { type: "string", maxLength: 20000 } }, ["value"]), annotations: { readOnlyHint: false, destructiveHint: false } },
   { name: "browser_snapshot", description: "Return a bounded structured interactive DOM and accessibility-style tree. Interactive nodes receive document-scoped ref IDs; use them before selector or role/name/text fallbacks.", input_schema: schema({ maxNodes: { type: "integer", minimum: 20, maximum: 1200 }, includeText: { type: "boolean" } }), annotations: { readOnlyHint: true, destructiveHint: false } },
   { name: "browser_scroll", description: "Scroll the page or a selected scroll container, then wait for layout and lazy-loaded content to settle.", input_schema: schema({ direction: { type: "string", enum: ["up", "down", "left", "right"] }, amount: { type: "integer", minimum: 50, maximum: 3000 }, containerSelector: { type: "string", maxLength: 2048 }, settleMs: { type: "integer", minimum: 100, maximum: 5000 } }, ["direction"]) , annotations: { readOnlyHint: false, destructiveHint: false } },
-  { name: "browser_select", description: "Select an option in a native select control by value or visible label.", input_schema: targetSchema({ value: { type: "string", maxLength: 2000 }, label: { type: "string", maxLength: 2000 } }, ["value"]), annotations: { readOnlyHint: false, destructiveHint: false } },
+  { name: "browser_select", description: "Select an option in a native select control by value or visible label.", input_schema: targetSchema({ value: { type: "string", maxLength: 2000 }, label: { type: "string", maxLength: 2000 } }), annotations: { readOnlyHint: false, destructiveHint: false } },
   { name: "browser_check", description: "Set a checkbox or radio control to a requested checked state.", input_schema: targetSchema({ checked: { type: "boolean" } }, ["checked"]), annotations: { readOnlyHint: false, destructiveHint: false } },
   { name: "browser_press_key", description: "Send a bounded keyboard key or chord to the selected element or focused page.", input_schema: targetSchema({ key: { type: "string", minLength: 1, maxLength: 40 }, modifiers: { type: "array", items: { type: "string", enum: ["Control", "Alt", "Shift", "Meta"] }, maxItems: 4 } }, ["key"]), annotations: { readOnlyHint: false, destructiveHint: false } },
   { name: "browser_hover", description: "Move the pointer over a resolved element and dispatch pointer and mouse hover events.", input_schema: targetSchema({}), annotations: { readOnlyHint: false, destructiveHint: false } },
-  { name: "browser_wait", description: "Wait for a selector, visible text, URL condition, or network-idle state. The timeout is always capped at 30 seconds.", input_schema: schema({ condition: { type: "string", enum: ["selector", "text", "url", "network-idle"] }, selector: { type: "string", maxLength: 2048 }, text: { type: "string", maxLength: 1000 }, url: { type: "string", maxLength: 2048 }, timeoutMs: { type: "integer", minimum: 100, maximum: MAX_WAIT_MS } }, ["condition"]), annotations: { readOnlyHint: true, destructiveHint: false } },
+  { name: "browser_wait", description: "Wait for a selector, visible text, URL condition, or network-idle state. The timeout is always capped at 30 seconds.", input_schema: { type: "object", properties: { condition: { type: "string", enum: ["selector", "text", "url", "network-idle"] }, selector: { type: "string", maxLength: 2048 }, text: { type: "string", maxLength: 1000 }, url: { type: "string", maxLength: 2048 }, timeoutMs: { type: "integer", minimum: 100, maximum: MAX_WAIT_MS } }, required: ["condition"], additionalProperties: false, anyOf: [{ type: "object", properties: { condition: { const: "selector" } }, required: ["selector"] }, { type: "object", properties: { condition: { const: "text" } }, required: ["text"] }, { type: "object", properties: { condition: { const: "url" } }, required: ["url"] }, { type: "object", properties: { condition: { const: "network-idle" } }] }, annotations: { readOnlyHint: true, destructiveHint: false } },
   { name: "browser_tabs", description: "List, create, switch, or close tabs in the isolated Agent browser. Popups are represented as separate Agent tabs.", input_schema: schema({ action: { type: "string", enum: ["list", "create", "switch", "close"] }, tabId: { type: "string", maxLength: 128 }, url: { type: "string", maxLength: 8192 } }, ["action"]), annotations: { readOnlyHint: false, destructiveHint: false } },
   { name: "browser_frames", description: "Discover the main frame and nested frames, including cross-origin frames, with origin, depth, and frame provenance metadata.", input_schema: schema({}), annotations: { readOnlyHint: true, destructiveHint: false } }
 ] as const;
@@ -89,9 +89,9 @@ function provenance(frameUrl: string, mainUrl: string, depth: number) {
 }
 const refRuntime = `(() => {
   const root = window;
-  if (!root.__browserAutomationRefs) root.__browserAutomationRefs = { document: document, generation: crypto.randomUUID(), next: 1, nodes: new Map() };
+  if (!root.__browserAutomationRefs) root.__browserAutomationRefs = { document: document, generation: crypto.randomUUID(), next: 1, nodes: new Map(), byNode: new WeakMap() };
   const state = root.__browserAutomationRefs;
-  if (state.document !== document) { state.document = document; state.generation = crypto.randomUUID(); state.next = 1; state.nodes = new Map(); }
+  if (state.document !== document) { state.document = document; state.generation = crypto.randomUUID(); state.next = 1; state.nodes = new Map(); state.byNode = new WeakMap(); }
   return state;
 })()`;
 const resolveScript = (input: Record<string, unknown>) => `(() => {
@@ -149,15 +149,19 @@ async function snapshot(page: Page, args: Record<string, unknown>) {
   const main = page.webContents.mainFrame;
   const frames = main.framesInSubtree.slice(0, 32);
   const output = [];
+  let remainingNodes = maxNodes;
   for (const [frameIndex, frame] of frames.entries()) {
+    if (remainingNodes <= 0) break;
+    const frameLimit = remainingNodes;
     const frameUrl = frame.url, depth = frameDepth(frame);
     try {
       const result = await frame.executeJavaScript<Record<string, unknown>>(`(() => {
         const state = ${refRuntime};
         const selector = "a[href],button,input,textarea,select,[role],[contenteditable=true],[tabindex]:not([tabindex='-1'])";
-        const nodes = Array.from(document.querySelectorAll(selector)).slice(0, ${maxNodes});
+        const nodes = Array.from(document.querySelectorAll(selector)).slice(0, ${frameLimit});
         const items = nodes.map((el, index) => {
-          let ref = "br-" + state.generation + "-" + state.next++;
+          let ref = state.byNode.get(el);
+          if (!ref) { ref = "br-" + state.generation + "-" + state.next++; state.byNode.set(el, ref); }
           state.nodes.set(ref, el);
           const role = el.getAttribute("role") || ({A:"link",BUTTON:"button",INPUT:el.type === "checkbox" ? "checkbox" : el.type === "radio" ? "radio" : "textbox",TEXTAREA:"textbox",SELECT:"combobox"}[el.tagName] || "generic");
           const name = (el.getAttribute("aria-label") || el.getAttribute("title") || el.labels?.[0]?.innerText || el.innerText || el.value || "").trim().replace(/\\s+/g," ").slice(0,300);
@@ -168,12 +172,13 @@ async function snapshot(page: Page, args: Record<string, unknown>) {
         return { title: document.title, url: location.href, documentGeneration: state.generation, interactive: items, landmarks: tree, text: (document.body?.innerText || "").slice(0,12000) };
       })()`);
       if (frame.url !== frameUrl) throw new Error("Frame navigated while snapshot was being collected.");
+      remainingNodes -= result.interactive.length;
       output.push({ frameIndex, frameUrl, ...provenance(frameUrl, main.url, depth), ...result });
     } catch (error) {
       output.push({ frameIndex, frameUrl, ...provenance(frameUrl, main.url, depth), unavailable: true, reason: String(error).slice(0,300) });
     }
   }
-  return { title: page.state.title, url: page.state.url, frameCount: frames.length, truncatedFrames: Math.max(0, main.framesInSubtree.length - frames.length), frames: output };
+  return { title: page.state.title, url: page.state.url, frameCount: output.length, nodeCount: maxNodes - remainingNodes, truncatedFrames: Math.max(0, main.framesInSubtree.length - output.length), frames: output };
 }
 
 async function waitFor(page: Page, args: Record<string, unknown>, signal: AbortSignal) {
@@ -333,7 +338,7 @@ export async function callNativeBrowserTool(name: string, args: Record<string, u
       page.webContents.sendInputEvent({ type: "keyUp", keyCode: key === "Space" ? " " : key, modifiers });
       return { pressed: key, modifiers };
     }
-    const operation = name === "browser_select" ? `if(!(el instanceof HTMLSelectElement)) throw new Error("Target is not a select control."); const value=${js(String(args.value ?? ""))}; const label=${js(String(args.label ?? ""))}; const option=Array.from(el.options).find(o=>o.value===value || (label && o.text.trim()===label)); if(!option) throw new Error("Select option was not found."); const setter=Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,"value")?.set; setter?.call(el,option.value); el.dispatchEvent(new Event("input",{bubbles:true})); el.dispatchEvent(new Event("change",{bubbles:true})); return {selected:true,value:el.value,label:option.text};` :
+    const operation = name === "browser_select" ? `if(!(el instanceof HTMLSelectElement)) throw new Error("Target is not a select control."); const value=${js(String(args.value ?? ""))}; const label=${js(String(args.label ?? ""))}; const option=Array.from(el.options).find(o=>(value && o.value===value) || (label && o.text.trim()===label)); if(!option) throw new Error("Select option was not found."); const setter=Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,"value")?.set; setter?.call(el,option.value); el.dispatchEvent(new Event("input",{bubbles:true})); el.dispatchEvent(new Event("change",{bubbles:true})); return {selected:true,value:el.value,label:option.text};` :
       name === "browser_check" ? `if(!(el instanceof HTMLInputElement) || !["checkbox","radio"].includes(el.type)) throw new Error("Target is not a checkbox or radio."); const checked=${js(args.checked === true)}; if(el.checked!==checked) { if(el.type==="radio" && !checked) throw new Error("A radio control cannot be unchecked directly."); el.click(); } return {checked:el.checked};` :
       `const r=el.getBoundingClientRect(); const x=r.left+r.width/2,y=r.top+r.height/2; for(const type of ["pointerover","pointerenter"]) el.dispatchEvent(new PointerEvent(type,{bubbles:true,clientX:x,clientY:y,view:window})); for(const type of ["mouseover","mouseenter","mousemove"]) el.dispatchEvent(new MouseEvent(type,{bubbles:true,clientX:x,clientY:y,view:window})); return {hovered:true};`;
     return resolved.frame.executeJavaScript(`(() => { const {el}=${resolveScript(args)}; ${operation} })()`);
