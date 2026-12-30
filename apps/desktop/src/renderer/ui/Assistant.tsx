@@ -145,7 +145,7 @@ export default function Assistant() {
       } else if (event.type === "status") setProgress(event.message);
       else if (event.type === "tool-start") {
         setProgress("Using " + event.call.name);
-        setItems(current => [...current, { id: event.call.id, kind: "tool", call: event.call, domain: event.domain, status: "running" }]);
+        setItems(current => [...current, { id: event.call.id, kind: "tool", call: safeRendererValue(event.call) as AgentToolCall, domain: event.domain, status: "running" }]);
       } else if (event.type === "approval") {
         setItems(current => [...current, { id: event.approvalId, kind: "approval", call: event.call, domain: event.domain, text: event.reason, approvalId: event.approvalId, pending: true }]);
       } else if (event.type === "tool-result") {
