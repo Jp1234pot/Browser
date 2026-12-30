@@ -56,15 +56,17 @@ test("schema validation rejects missing, mistyped and additional properties", ()
 
 test("structured extraction rejects invalid data and retains citation URLs for valid evidence", () => {
   const schema = { type: "object", properties: { answer: { type: "string" } }, required: ["answer"], additionalProperties: false };
-  assert.throws(() => extractStructuredData({ schema, data: {}, citations: [] }), (error: unknown) => {
+  assert.throws(() => extractStructuredData({ schema, data: {}, evidence: { sourceUrl: "https://example.com/article", text: "Evidence-backed" }, citations: [] }), (error: unknown) => {
     return error instanceof Error && "code" in error && error.code === "SCHEMA_VALIDATION_FAILED";
   });
   const result = extractStructuredData({
     schema,
     data: { answer: "Evidence-backed" },
+    evidence: { sourceUrl: "https://example.com/article", text: "Evidence-backed" },
     citations: [{ id: "snippet-1", url: "https://example.com/article", snippet: "The article supports the answer." }]
   });
   assert.equal(result.citations[0].url, "https://example.com/article");
+  assert.throws(() => extractStructuredData({ schema, data: { answer: "Evidence-backed" }, evidence: { sourceUrl: "https://example.com/article", text: "Different evidence." }, citations: [{ id: "bad", url: "https://example.com/article", snippet: "Fabricated snippet" }] }), /not present in the extracted evidence/);
 });
 
 test("HTTP and browser-tab search providers implement the same provider contract", async () => {
