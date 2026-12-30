@@ -31,6 +31,17 @@ export function browserToolDomain(tabId?: string) {
   try { return page ? new URL(page.state.url).origin : "browser: no active tab"; }
   catch { return "browser: local"; }
 }
+export function getFrameProvenance(frameUrl: string, mainUrl: string, frameDepth: number) {
+  const originOf = (value: string) => {
+    try {
+      const url = new URL(value);
+      return url.protocol === "http:" || url.protocol === "https:" ? url.origin : null;
+    } catch { return null; }
+  };
+  const origin = originOf(frameUrl);
+  const mainOrigin = originOf(mainUrl);
+  return { origin: origin ?? "opaque", frameDepth, isCrossOrigin: origin && mainOrigin ? origin !== mainOrigin : null };
+}
 export async function callBrowserTool(name: string, args: Record<string, unknown>, signal: AbortSignal, tabId?: string, expectedDomain?: string): Promise<unknown> {
   if (signal.aborted) throw new Error("Tool call cancelled");
   const page = getActivePage(tabId);
@@ -41,8 +52,29 @@ export async function callBrowserTool(name: string, args: Record<string, unknown
   if (expectedDomain && currentDomain !== expectedDomain) throw new Error("The target tab changed domains after tool selection. Request the action again for the new page.");
   if (name === "browser_get_active_tab") return { title: page.state.title, url: page.state.url };
   if (name === "browser_read_page") {
-    const maxChars = Math.max(100, Math.min(20000, Number(args.maxChars) || 12000));
-    return contents.executeJavaScript(`(() => ({ title: document.title, url: location.href, selection: window.getSelection()?.toString() || "", text: (document.body?.innerText || "").slice(0, ${maxChars}) }))()`);
+    let remaining = Math.max(100, Math.min(20000, Number(args.maxChars) || 12000));
+    const mainUrl = contents.mainFrame.url;
+    const frames = contents.mainFrame.framesInSubtree.slice(0, 32);
+    const observations = [];
+    for (const frame of frames) {
+      if (remaining <= 0) break;
+      const frameUrl = frame.url;
+      let depth = 0;
+      let parent = frame.parent;
+      while (parent && depth < 32) { depth++; parent = parent.parent; }
+      const provenance = getFrameProvenance(frameUrl, mainUrl, depth);
+      let content: unknown;
+      try {
+        content = await frame.executeJavaScript(`(() => ({ title: (document.title || "").slice(0, 512), selection: (window.getSelection()?.toString() || "").slice(0, 2000), text: (document.body?.innerText || "").slice(0, ${remaining}) }))()`);
+        if (frame.url !== frameUrl) content = { unavailable: true, reason: "Frame navigated during observation." };
+      } catch {
+        content = { unavailable: true, reason: "Frame could not be observed." };
+      }
+      const textLength = content && typeof content === "object" && "text" in content && typeof content.text === "string" ? content.text.length : 0;
+      remaining = Math.max(0, remaining - textLength);
+      observations.push({ frameUrl, ...provenance, content });
+    }
+    return { frameCount: frames.length, truncatedFrames: Math.max(0, contents.mainFrame.framesInSubtree.length - frames.length), observations };
   }
   if (name === "browser_screenshot") {
     const captured = await contents.capturePage();
