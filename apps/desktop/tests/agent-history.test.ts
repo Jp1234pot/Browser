@@ -41,7 +41,7 @@ test("preserves complete tool-call groups when trimming history", () => {
   ];
   repairToolHistory(messages, 4);
   assert.equal(messages[0].role, "system");
-  assert.equal(messages.some(message => message.tool_call_id === "old-call"), false);
+  assert.equal(messages.some(message => "tool_call_id" in message && message.tool_call_id === "old-call"), false);
   assert.equal(messages.length <= 5, true);
 });
 
@@ -51,6 +51,6 @@ test("keeps an incomplete history valid even when trimming cannot meet the reque
     { role: "assistant", tool_calls: [{ id: "a" }, { id: "b" }] }
   ];
   repairToolHistory(messages, 1);
-  const calls = messages.filter(message => message.role === "tool");
+  const calls = messages.filter(message => message.role === "tool") as Array<{ tool_call_id: string }>;
   assert.deepEqual(calls.map(message => message.tool_call_id), ["a", "b"]);
 });
