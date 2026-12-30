@@ -29,7 +29,7 @@ export function buildMcpProcessLaunch(input: {
   executables?: { bwrap?: string; prlimit?: string; sandboxExec?: string };
 }): McpProcessLaunch {
   const { platform, command, args, env, proxyPath } = input;
-  const cwd = input.cwd ? resolve(input.cwd) : undefined;
+  const cwd = input.cwd ? resolve(input.cwd) : process.cwd();
   const proxyEnv = { ...env, ELECTRON_RUN_AS_NODE: "1" };
   if (platform === "linux") {
     const bwrap = input.executables?.bwrap;
