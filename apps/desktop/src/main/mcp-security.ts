@@ -115,7 +115,9 @@ export class RunCircuitBreaker {
   private authErrors = 0;
   private stopped = false;
 
-  constructor(private readonly limits = { repeatedCalls: 4, schemaErrors: 3, authErrors: 3 }) {}
+  private readonly limits: { repeatedCalls: number; schemaErrors: number; authErrors: number };
+
+  constructor(limits = { repeatedCalls: 4, schemaErrors: 3, authErrors: 3 }) { this.limits = limits; }
 
   observe(signature: string, errorCode?: string) {
     if (this.stopped) return true;
