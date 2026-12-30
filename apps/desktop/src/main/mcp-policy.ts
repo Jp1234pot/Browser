@@ -1,3 +1,4 @@
+import { isIP } from "node:net";
 import type { McpRiskKind } from "@browser/shared";
 
 export function matchesDomain(origin: string, rule: string) {
@@ -57,4 +58,19 @@ export function isSafeNavigationUrl(value: string) {
     const url = new URL(value);
     return url.protocol === "http:" || url.protocol === "https:";
   } catch { return false; }
+}
+
+export function isUnsafeMcpIpLiteral(value: string) {
+  let hostname: string;
+  try { hostname = new URL(value).hostname.replace(/^\\[|\\]$/g, "").toLowerCase(); }
+  catch { return true; }
+  if (isIP(hostname) === 4) {
+    const [a, b] = hostname.split(".").map(Number);
+    return a === 10 || a === 169 && b === 254 || a === 172 && b >= 16 && b <= 31 || a === 192 && b === 168;
+  }
+  if (isIP(hostname) === 6) {
+    if (hostname === "::1") return false;
+    return hostname === "::" || /^f[cd]/.test(hostname) || /^fe[89ab]/.test(hostname) || hostname.startsWith("::ffff:");
+  }
+  return false;
 }
