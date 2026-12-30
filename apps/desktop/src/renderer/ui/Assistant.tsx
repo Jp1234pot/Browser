@@ -225,7 +225,7 @@ export default function Assistant() {
     if (!item.questionId) return;
     setItems(current => current.map(value => value.id === item.id ? { ...value, pending: false, status: "running" } : value));
     try { await window.browser.agent.answerHuman(item.questionId, answer); }
-    catch (error) { setItems(current => current.map(value => value.id === item.id ? { ...value, pending: true, status: "error", error: String(error) } : value)); }
+    catch (error) { setItems(current => current.map(value => value.id === item.id ? { ...value, pending: false, status: "error", error: String(error) } : value)); }
   }
   async function approve(item: TimelineItem, decision: McpApprovalDecision) {
     if (item.approvalRequest) {
