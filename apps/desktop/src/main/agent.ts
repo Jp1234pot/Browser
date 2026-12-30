@@ -357,7 +357,7 @@ async function executeBinding(binding: ToolBinding, args: Record<string, unknown
     parentSignal.removeEventListener("abort", abort);
   }
 }
-async function runSession(sessionId: string, userMessage: string) {
+async function runSession(sessionId: string, userMessage: string, resumeTaskId?: string) {
   if (!sessions.has(sessionId)) return;
   const runId = randomUUID();
   let lease: AgentRunLease;
@@ -365,7 +365,9 @@ async function runSession(sessionId: string, userMessage: string) {
   catch (error) { emit({ type: "error", message: safeError(error) }); return; }
   const cassette = new AgentCassette(sessionId, runId);
   try {
-    const task = await getTaskStore().create(sessionId, runId);
+    const task = resumeTaskId
+      ? await getTaskStore().resume(resumeTaskId, sessionId, runId)
+      : await getTaskStore().create(sessionId, runId);
     return runContext.run(cassette, () => runSessionWithCassette(sessionId, userMessage, runId, cassette, lease, task.taskId));
   } catch (error) { lease.finish(); emit({ type: "error", message: safeError(error) }); }
 }
@@ -484,7 +486,6 @@ async function runSessionWithCassette(sessionId: string, userMessage: string, ru
           if (checkpoint) await getTaskStore().update(taskId, state => {
             const item = state.pendingCheckpoints.find(value => value.id === checkpoint!.id);
             if (item) item.status = decision === "deny" ? "denied" : "approved";
-            state.pendingCheckpoints = state.pendingCheckpoints.filter(value => value.status === "pending");
           });
           if (decision === "deny") {
             await getTaskStore().update(taskId, state => { const step = state.planSteps.find(value => value.id === stepId); if (step) step.status = "denied"; });
@@ -549,6 +550,7 @@ async function runSessionWithCassette(sessionId: string, userMessage: string, ru
             const step = state.planSteps.find(value => value.id === stepId);
             if (step) step.status = "completed";
             if (!state.completedStepIds.includes(stepId)) state.completedStepIds.push(stepId);
+            if (checkpoint) state.pendingCheckpoints = state.pendingCheckpoints.filter(value => value.id !== checkpoint!.id);
             const currentUrl = getActiveBrowserPageUrl(binding.targetTabId);
             const candidates = [currentUrl, typeof output === "object" && output && "url" in output ? String((output as { url: unknown }).url) : "", typeof requested.arguments.url === "string" ? requested.arguments.url : ""];
             for (const value of candidates) if (typeof value === "string" && /^https?:\/\//i.test(value)) { const safe = safeTaskUrl(value); if (!state.visitedUrls.includes(safe)) state.visitedUrls.push(safe); }
@@ -632,12 +634,12 @@ export function registerAgentIpc(assertTrusted: (event: Electron.IpcMainInvokeEv
       "Plan: " + task.planSteps.map(step => step.id + " " + step.tool + " [" + step.status + "]").join("; "),
       "Visited URLs: " + task.visitedUrls.join(", "),
       "Last error: " + (task.lastError ? task.lastError.code + ": " + task.lastError.message : "none"),
-      "Pending checkpoints: " + task.pendingCheckpoints.map(item => item.kind + " for " + item.target + " (must obtain fresh approval)").join("; "),
+      "Recorded checkpoints: " + task.pendingCheckpoints.map(item => item.kind + " for " + item.target + " (previous decision: " + item.status + "; obtain fresh approval before any repeat)").join("; "),
       "Re-inspect the current page and verify completed work before continuing. Never repeat an irreversible action solely because its previous result is uncertain."
     ].join("\n");
     if (!sessions.has(sessionId)) sessions.set(sessionId, { messages: [] });
     for (const fingerprint of task.actionFingerprints) actionClaims.set(fingerprint, Date.now());
-    void runSession(sessionId, prompt);
+    void runSession(sessionId, prompt, taskId);
     return sessionId;
   });
   ipcMain.handle("agent:get-config", async event => {
