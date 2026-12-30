@@ -41,22 +41,22 @@ function matchesDomain(origin: string, rule: string) {
     return value.includes("://") ? url.origin === new URL(value).origin : url.hostname === value || url.host === value;
   } catch { return false; }
 }
-function extractTarget(args: Record<string, unknown>, fallback?: string): string | undefined {
+function extractTargets(args: Record<string, unknown>, fallback?: string): string[] {
   const candidates: string[] = [];
   const visit = (value: unknown, key = "", depth = 0) => {
-    if (depth > 5 || candidates.length > 20 || value == null) return;
+    if (depth > 5 || candidates.length > 40 || value == null) return;
     if (typeof value === "string") {
       if (/url|uri|href|origin|target|address|endpoint|page/i.test(key) || /^https?:\/\//i.test(value)) candidates.push(value);
       else if (/(domain|host)/i.test(key) && /^[a-z0-9.-]+(?::\d+)?$/i.test(value)) candidates.push("https://" + value);
-    } else if (Array.isArray(value)) value.slice(0, 30).forEach(item => visit(item, key, depth + 1));
-    else if (typeof value === "object") for (const [childKey, child] of Object.entries(value as Record<string, unknown>).slice(0, 60)) visit(child, childKey, depth + 1);
+    } else if (Array.isArray(value)) value.slice(0, 40).forEach(item => visit(item, key, depth + 1));
+    else if (typeof value === "object") for (const [childKey, child] of Object.entries(value as Record<string, unknown>).slice(0, 80)) visit(child, childKey, depth + 1);
   };
   visit(args);
-  for (const candidate of candidates) {
-    try { const url = new URL(candidate); if (url.protocol === "http:" || url.protocol === "https:") return url.toString(); } catch {}
-  }
-  if (fallback) { try { const url = new URL(fallback); if (url.protocol === "http:" || url.protocol === "https:") return url.toString(); } catch {} }
-  return undefined;
+  const urls = [...new Set(candidates.flatMap(candidate => {
+    try { const url = new URL(candidate); return url.protocol === "http:" || url.protocol === "https:" ? [url.toString()] : []; } catch { return []; }
+  }))];
+  if (urls.length || !fallback) return urls;
+  try { const url = new URL(fallback); return url.protocol === "http:" || url.protocol === "https:" ? [url.toString()] : []; } catch { return []; }
 }
 function classifyRisk(name: string, annotations?: McpPrimitive["annotations"]): RiskKind {
   const value = name.toLowerCase();
@@ -108,17 +108,18 @@ function requestMcpApproval(input: { serverId: string; toolName: string; targetU
 }
 async function authorizeMcpCall(entry: Entry, name: string, args: Record<string, unknown>, primitive: McpPrimitive, signal?: AbortSignal, contextUrl?: string) {
   const fallback = contextUrl ?? getActiveBrowserPageUrl() ?? (entry.config.transport === "http" ? entry.config.url : undefined);
-  const targetUrl = extractTarget(args, fallback);
-  let targetOrigin: string | undefined;
-  try { targetOrigin = targetUrl ? new URL(targetUrl).origin : undefined; } catch {}
+  const targetUrls = extractTargets(args, fallback);
+  const targetUrl = targetUrls[0];
+  const targetOrigins = [...new Set(targetUrls.map(value => new URL(value).origin))];
+  const targetOrigin = targetOrigins.length === 1 ? targetOrigins[0] : undefined;
   const risk = classifyRisk(name, primitive.annotations);
   const denied = domainRules("BROWSER_MCP_DOMAIN_DENYLIST");
   const allowed = domainRules("BROWSER_MCP_DOMAIN_ALLOWLIST");
-  if (targetOrigin && denied.some(rule => matchesDomain(targetOrigin!, rule))) throw new McpToolCallError("MCP_DOMAIN_BLOCKED", "The target domain is blocked by the MCP domain denylist.");
-  const outsideAllowlist = Boolean(allowed.length && (!targetOrigin || !allowed.some(rule => matchesDomain(targetOrigin!, rule))));
+  if (targetOrigins.some(origin => denied.some(rule => matchesDomain(origin, rule)))) throw new McpToolCallError("MCP_DOMAIN_BLOCKED", "A target domain is blocked by the MCP domain denylist.");
+  const outsideAllowlist = Boolean(allowed.length && (!targetOrigins.length || targetOrigins.some(origin => !allowed.some(rule => matchesDomain(origin, rule)))));
   const mustPrompt = riskRequiresPrompt(risk) || outsideAllowlist;
   if (!mustPrompt) return;
-  const sessionEligible = Boolean(targetOrigin && risk === "write" && !outsideAllowlist);
+  const sessionEligible = Boolean(targetOrigins.length === 1 && targetOrigin && risk === "write" && !outsideAllowlist);
   const grantKey = targetOrigin ? approvalScope(targetOrigin, risk) : "";
   if (sessionEligible && sessionGrants.has(grantKey)) return;
   const reason = risk === "code" ? "Arbitrary code execution is high risk. This call can only be approved once." :
