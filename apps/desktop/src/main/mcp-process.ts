@@ -84,7 +84,7 @@ export function buildMcpProcessLaunch(input: {
         ...runtimeMountArgs,
         "--dir", "/runtime/egress", "--ro-bind", input.egressSocketDir, "/runtime/egress",
         "--tmpfs", "/home", "--tmpfs", "/root", "--tmpfs", "/tmp", "--tmpfs", "/run", "--tmpfs", "/var/tmp",
-        "--tmpfs", "/var/log", "--tmpfs", "/var/cache", "--tmpfs", "/var/lib", "--tmpfs", "/var/spool", "--tmpfs", "/var/opt", "--tmpfs", "/srv",
+        "--tmpfs", "/var/log", "--tmpfs", "/var/cache", "--tmpfs", "/var/lib", "--tmpfs", "/var/spool", "--tmpfs", "/srv",
         "--tmpfs", "/mnt", "--tmpfs", "/media", "--dev", "/dev", "--proc", "/proc",
         "--dir", "/tmp/mcp-home",
         "--clearenv", "--setenv", "PATH", sandboxPath,
