@@ -14,7 +14,7 @@ import { irreversibleCheckpoint } from "./agent-orchestration";
 import { isAllowedChatGPTRequest, resolveChatGPTPort } from "./chatgpt-mcp-policy";
 
 const WORKSPACE_URI = "ui://browser/workspace-v1.html";
-const APPROVAL_TTL_MS = 60000;
+const APPROVAL_TTL_MS = 300000;
 const TOOL_TIMEOUT_MS = 60000;
 const MAX_QUEUED_CALLS = 8;
 const MAX_REQUEST_BYTES = 4 * 1024 * 1024;
