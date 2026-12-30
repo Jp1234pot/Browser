@@ -18,7 +18,7 @@ type PendingApproval = { sessionId: string; resolve: (decision: "once" | "allow"
 const sessions = new Map<string, Session>();
 const approvals = new Map<string, PendingApproval>();
 const humanQuestions = new HumanQuestionBroker();
-const runContext = new AsyncLocalStorage<AgentCassette>();
+const runContext = new AsyncLocalStorage<AgentCassette | undefined>();
 let surfaces: () => Electron.WebContents[] = () => [];
 const CONFIG_FILE = () => join(app.getPath("userData"), "llm-config.enc");
 const MAX_TURNS = 8;
@@ -201,6 +201,12 @@ async function saveAgentCassette(cassette: AgentCassette) {
   }));
   owned.sort((a, b) => b.modified - a.modified);
   for (const old of owned.slice(10)) await unlink(old.path).catch(() => undefined);
+  const all = await Promise.all(files.filter(file => file.endsWith(".bin")).map(async file => {
+    const filePath = join(directory, file);
+    return { path: filePath, modified: (await stat(filePath)).mtimeMs };
+  }));
+  all.sort((a, b) => b.modified - a.modified);
+  for (const old of all.slice(100)) await unlink(old.path).catch(() => undefined);
 }
 async function replayLastCassette(sessionId: string) {
   if (!sessionId || sessionId.length > 128) throw new Error("Invalid replay session id.");
