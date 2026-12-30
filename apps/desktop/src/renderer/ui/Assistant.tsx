@@ -1,11 +1,11 @@
 import { FormEvent, useEffect, useRef, useState } from "react";
-import type { AgentEvent, AgentToolCall, LlmConfig, LlmProvider, McpApprovalDecision, McpApprovalRequest, McpServerStatus, McpToolSummary } from "@browser/shared";
+import type { AgentEvent, AgentMutationEvidence, AgentToolCall, LlmConfig, LlmProvider, McpApprovalDecision, McpApprovalRequest, McpServerStatus, McpToolSummary } from "@browser/shared";
 import McpManager from "./McpManager";
 
 type TimelineItem = {
   id: string; kind: "user" | "assistant" | "tool" | "approval" | "question" | "notice";
   text?: string; call?: AgentToolCall; domain?: string; targetUrl?: string; result?: string;
-  status?: "pending-approval" | "denied" | "running" | "completed" | "error" | string; questionId?: string; question?: string; error?: string; durationMs?: number; approvalId?: string; approvalRequest?: McpApprovalRequest; serverName?: string; pending?: boolean;
+  status?: "pending-approval" | "denied" | "running" | "completed" | "error" | string; mutationEvidence?: AgentMutationEvidence; mutationCaptureError?: string; questionId?: string; question?: string; error?: string; durationMs?: number; approvalId?: string; approvalRequest?: McpApprovalRequest; serverName?: string; pending?: boolean;
 };
 function safeRendererValue(value: unknown, key = "", depth = 0): unknown {
   if (/(token|secret|password|api[-_]?key|authorization|cookie|credential|session)/i.test(key)) return "[redacted]";
@@ -87,6 +87,20 @@ function ToolCard({ item, onApprove }: { item: TimelineItem; onApprove: (item: T
       <button onClick={() => setExpanded(value => !value)} className="text-slate-400">{expanded ? "Hide output" : "Show output"}</button>
       {expanded && <pre className="mt-1 max-h-64 overflow-auto whitespace-pre-wrap break-all rounded-lg bg-black/30 p-2 text-[10px]">{item.result}</pre>}
     </div>}
+    {item.mutationEvidence && <details className="mt-2 rounded-lg border border-sky-900/70 bg-sky-950/20 p-2">
+      <summary className="cursor-pointer font-medium text-sky-200">Observed browser changes</summary>
+      <div className="mt-2 space-y-1 text-[10px] text-slate-300">
+        <p>URL: {item.mutationEvidence.urlChanged ? "changed" : "unchanged"}</p>
+        <p>Title: {item.mutationEvidence.titleChanged ? "changed" : "unchanged"}</p>
+        <p>DOM: {item.mutationEvidence.domChanged ? "changed" : "unchanged"} · Elements: {item.mutationEvidence.elementsBefore} → {item.mutationEvidence.elementsAfter}</p>
+        {item.mutationEvidence.domTruncated && <p className="text-amber-300">DOM fingerprint used a truncated document snapshot.</p>}
+        {item.mutationEvidence.storageChanges.map((change, index) => <p key={"s" + index}>Storage {change.change}: {change.area}.{change.key}</p>)}
+        {item.mutationEvidence.cookieChanges.map((change, index) => <p key={"c" + index}>Cookie {change.change}: {change.cookie}</p>)}
+        {item.mutationEvidence.formChanges.map((change, index) => <p key={"f" + index}>Form {change.change}: {change.field}{change.sensitive ? " (value hidden)" : ""}</p>)}
+        {!item.mutationEvidence.urlChanged && !item.mutationEvidence.domChanged && !item.mutationEvidence.storageChanges.length && !item.mutationEvidence.cookieChanges.length && !item.mutationEvidence.formChanges.length && <p>No observable browser-state change detected.</p>}
+      </div>
+    </details>}
+    {item.mutationCaptureError && <p className="mt-2 text-[10px] text-amber-300">Mutation evidence incomplete: {item.mutationCaptureError}</p>}
     {item.error && <p className="mt-2 break-words text-red-300">{item.error}</p>}
   </article>;
 }
@@ -174,7 +188,7 @@ export default function Assistant() {
         });
         setProgress("Waiting for your answer…");
       } else if (event.type === "tool-result") {
-        setItems(current => current.map(item => item.id === event.callId ? { ...item, status: event.error ? (String(event.error).includes("MCP_APPROVAL_DENIED") ? "denied" : "error") : "completed", pending: false, result: pretty(event.result), error: event.error ? pretty(event.error) : undefined, durationMs: event.durationMs } : item));
+        setItems(current => current.map(item => item.id === event.callId ? { ...item, status: event.error ? (String(event.error).includes("MCP_APPROVAL_DENIED") ? "denied" : "error") : "completed", pending: false, result: pretty(event.result), error: event.error ? pretty(event.error) : undefined, durationMs: event.durationMs, mutationEvidence: event.mutationEvidence, mutationCaptureError: event.mutationCaptureError } : item));
       } else if (event.type === "done") {
         setRunning(false); setProgress("");
       } else if (event.type === "error") {

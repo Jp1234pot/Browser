@@ -311,7 +311,7 @@ async function createWindow(): Promise<void> {
         const current = tabs.get(activeTabId ?? "");
         return current && !current.state.agent ? current : [...tabs.values()].find(item => !item.state.agent);
       })();
-      return active ? { state: active.state, webContents: active.view.webContents } : undefined;
+      return active ? { state: active.state, webContents: active.view.webContents, session: active.session } : undefined;
     },
     createAgentPage: async (url: string) => {
       const previousTabId = activeTabId;
