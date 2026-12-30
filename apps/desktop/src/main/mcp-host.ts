@@ -89,7 +89,7 @@ function requestMcpApproval(input: { serverId: string; toolName: string; targetU
       if (pending?.signal && pending.abort) pending.signal.removeEventListener("abort", pending.abort);
       pendingApprovals.delete(approvalId);
       reject(new McpToolCallError("MCP_APPROVAL_TIMEOUT", "Approval timed out. The tool was not executed."));
-    }, 60000);
+    }, 55000);
     const abort = () => {
       pendingApprovals.delete(approvalId);
       clearTimeout(timer);
