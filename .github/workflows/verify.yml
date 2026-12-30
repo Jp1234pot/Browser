@@ -24,6 +24,7 @@ jobs:
           npm audit --json > audit.json || true
           node -e 'const a=require("./audit.json"); for (const [name, item] of Object.entries(a.vulnerabilities || {})) console.log(JSON.stringify({name, severity:item.severity, range:item.range, via:item.via, fixAvailable:item.fixAvailable}));'
           npm audit --audit-level=moderate
+      - run: npm test
       - run: npm run typecheck
       - run: npm run build
       - name: Verify electron-builder packaging
