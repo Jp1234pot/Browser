@@ -164,7 +164,7 @@ async function snapshot(page: Page, args: Record<string, unknown>) {
     const frameLimit = remainingNodes;
     const frameUrl = frame.url, depth = frameDepth(frame);
     try {
-      const result = await frame.executeJavaScript<{ interactive: unknown[]; [key: string]: unknown }>(`(() => {
+      const result = await frame.executeJavaScript(`(() => {
         const state = ${refRuntime};
         const selector = "a[href],button,input,textarea,select,[role],[contenteditable=true],[tabindex]:not([tabindex='-1'])";
         const nodes = Array.from(document.querySelectorAll(selector)).slice(0, ${frameLimit});
@@ -179,7 +179,7 @@ async function snapshot(page: Page, args: Record<string, unknown>) {
         });
         const tree = Array.from(document.querySelectorAll("main,nav,header,footer,[role=main],[role=navigation],[role=dialog],[role=region],h1,h2,h3")).slice(0,200).map(el => ({ role: el.getAttribute("role") || el.tagName.toLowerCase(), name: (el.getAttribute("aria-label") || el.innerText || "").trim().replace(/\\s+/g," ").slice(0,300) }));
         return { title: document.title, url: location.href, documentGeneration: state.generation, interactive: items, landmarks: tree, text: (document.body?.innerText || "").slice(0,12000) };
-      })()`);
+      })()`) as { interactive: unknown[]; [key: string]: unknown };
       if (frame.url !== frameUrl) throw new Error("Frame navigated while snapshot was being collected.");
       remainingNodes -= result.interactive.length;
       output.push({ frameIndex, frameUrl, ...provenance(frameUrl, main.url, depth), ...result });
