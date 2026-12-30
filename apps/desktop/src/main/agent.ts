@@ -5,7 +5,7 @@ import { appendFile, chmod, mkdir, readFile, readdir, rename, stat, unlink, writ
 import { join } from "node:path";
 import type { AgentEvent, AgentToolCall, LlmConfig } from "@browser/shared";
 import { callMcpTool, getMcpServers, getMcpToolDomain } from "./mcp-host";
-import { browserTools, browserToolDomain, callBrowserTool, getActiveBrowserTabId, getActiveBrowserPageUrl, createAgentBrowserPage, closeAgentBrowserPage } from "./browser-tools";
+import { browserTools, browserToolDomain, callBrowserTool, getActiveBrowserTabId, getActiveBrowserPageUrl, createAgentBrowserPage, closeAgentBrowserPage, withBrowserMutationEvidence } from "./browser-tools";
 import { nativeBrowserTools, callNativeBrowserTool, getNativeBrowserTabId, nativeBrowserToolDomain, isNativeBrowserTool } from "./browser-native";
 import { createLlmClient, type ModelTool } from "./llm-client";
 import { isMcpToolEnabled } from "./store";
@@ -309,7 +309,9 @@ async function executeBinding(binding: ToolBinding, args: Record<string, unknown
     if (!consumeCapability(capability, { runId, origin: binding.domain, toolNamespace: "browser:" + binding.name, argsHash: hashArguments(args) })) throw new Error("Tool call capability is invalid, expired, or already consumed.");
     if (binding.name === "ask_human") return await humanQuestions.ask(runId, callId, String(args.question ?? ""), controller.signal, notice => emit({ type: "human-question", ...notice }));
     const call = isNativeBrowserTool(binding.name)
-      ? callNativeBrowserTool(binding.name, args, controller.signal, binding.targetTabId)
+      ? (binding.name === "browser_tabs" || binding.name === "browser_hover")
+          ? callNativeBrowserTool(binding.name, args, controller.signal, binding.targetTabId)
+          : withBrowserMutationEvidence(binding.targetTabId, binding.name, () => callNativeBrowserTool(binding.name, args, controller.signal, binding.targetTabId)))
       : callBrowserTool(binding.name, args, controller.signal, binding.targetTabId, binding.domain);
     return await Promise.race([call, stopped]);
   } finally {
