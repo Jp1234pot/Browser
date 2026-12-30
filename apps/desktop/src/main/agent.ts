@@ -498,7 +498,7 @@ async function runSessionWithCassette(sessionId: string, userMessage: string, ru
           approved = true;
         }
         const targetRef = String(requested.arguments.targetRef ?? requested.arguments.ref ?? requested.arguments.selector ?? requested.arguments.url ?? "");
-        const fingerprint = actionFingerprint({ tabId: binding.targetTabId ?? "", origin: binding.domain, actionType: binding.name, targetRef, formStateHash: hashArguments(requested.arguments) });
+        const fingerprint = actionFingerprint({ tabId: binding.targetTabId === agentPageId ? taskId : taskId + ":" + (binding.targetTabId ?? ""), origin: binding.domain, actionType: binding.name, targetRef, formStateHash: hashArguments(requested.arguments) });
         const mutating = Boolean(checkpoint) || binding.annotations?.destructiveHint === true || (Boolean(binding.serverId) && binding.annotations?.readOnlyHint !== true) || binding.name === "browser_click" || binding.name === "browser_press_key" || (binding.name === "browser_tabs" && ["create", "close"].includes(String(requested.arguments.action ?? "")));
         if (mutating) {
           const now = Date.now();
