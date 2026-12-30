@@ -70,9 +70,8 @@ export class AgentCassette {
   }
 
   userInput() {
-    return this.records.find(record => record.payload.kind === "user-input")?.payload.kind === "user-input"
-      ? (this.records.find(record => record.payload.kind === "user-input")!.payload as Extract<CassettePayload, { kind: "user-input" }>).message
-      : "";
+    const record = this.records.find(item => item.payload.kind === "user-input");
+    return record?.payload.kind === "user-input" ? record.payload.message : "";
   }
 
   serialize() {
