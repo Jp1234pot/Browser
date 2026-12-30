@@ -162,19 +162,19 @@ test("Linux MCP launch requires a broker and creates a loopback-only egress name
     platform: "linux", command: "node", args: ["server.js"], env: { PATH: "/usr/bin" }, proxyPath: "/app/mcp-stdio-proxy.js"
   }), /requires bubblewrap/);
   const launch = buildMcpProcessLaunch({
-    platform: "linux", command: "node", args: ["server.js"], cwd: "/work/mcp", env: { PATH: "/usr/bin", API_TOKEN: "test-secret" },
-    proxyPath: "/app/mcp-stdio-proxy.js", egressBridgePath: "/app/mcp-egress-bridge.js", egressSocketPath: "/run/user/1000/mcp.sock",
+    platform: "linux", command: "node", args: ["server.js"], cwd: process.cwd(), env: { PATH: "/usr/bin", API_TOKEN: "test-secret" },
+    proxyPath: "/app/mcp-stdio-proxy.js", egressBridgePath: "/app/mcp-egress-bridge.js", egressSocketPath: "/var/tmp/bmcp-test/egress.sock", egressSocketDir: "/var/tmp/bmcp-test",
     executables: { bwrap: "/usr/bin/bwrap", prlimit: "/usr/bin/prlimit", ip: "/usr/sbin/ip" }
   });
   assert.equal(launch.sandboxed, true);
   assert.equal(launch.command, process.execPath);
   assert.ok(launch.args.includes("--unshare-net"));
   assert.ok(launch.args.includes("--cap-add"));
-  assert.ok(launch.args.includes("/run/user/1000/mcp.sock"));
+  assert.ok(launch.args.includes("/var/tmp/bmcp-test"));
   assert.ok(launch.args.some(value => value.includes("mcp-egress-bridge.js")));
   assert.ok(launch.args.includes("--as=17179869184"));
   assert.ok(launch.args.includes("API_TOKEN"));
-  assert.equal(launch.cwd, "/work/mcp");
+  assert.equal(launch.cwd, process.cwd());
 });
 
 test("Windows MCP launch uses a Job Object wrapper rather than an unsupervised child", () => {
