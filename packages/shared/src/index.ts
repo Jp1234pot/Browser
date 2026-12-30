@@ -34,6 +34,7 @@ export type AgentEvent =
   | { type: "status"; message: string }
   | { type: "tool-start"; call: AgentToolCall; domain: string }
   | { type: "approval"; approvalId: string; call: AgentToolCall; domain: string; reason: string }
+  | { type: "mcp-approval"; approvalId: string; serverId: string; toolName: string; targetUrl?: string; targetOrigin?: string; risk: string; reason: string; allowSession: boolean }
   | { type: "tool-result"; callId: string; result: unknown; durationMs: number; error?: string }
   | { type: "done" }
   | { type: "error"; message: string };
@@ -66,6 +67,7 @@ export interface BrowserAPI {
     reconnect(serverId: string): Promise<McpServerState[]>;
     callTool(serverId: string, name: string, args: Record<string, unknown>, requestId: string): Promise<McpToolCallResult>;
     cancelToolCall(requestId: string): Promise<void>;
+    approve(approvalId: string, decision: "once" | "allow" | "deny"): Promise<void>;
     onChanged(callback: (servers: McpServerState[]) => void): () => void;
   };
   onTabsChanged(callback: (tabs: BrowserTab[]) => void): () => void;
@@ -77,5 +79,5 @@ export const IPC = {
   historyList: "history:list", historyAutocomplete: "history:autocomplete",
   bookmarksList: "bookmarks:list", bookmarksAdd: "bookmarks:add", bookmarksRemove: "bookmarks:remove",
   mcpList: "mcp:list", mcpAdd: "mcp:add", mcpRemove: "mcp:remove",
-  mcpSetEnabled: "mcp:set-enabled", mcpSetToolEnabled: "mcp:set-tool-enabled", mcpReconnect: "mcp:reconnect", mcpCallTool: "mcp:call-tool", mcpCancelTool: "mcp:cancel-tool", agentSend: "agent:send", agentCancel: "agent:cancel", agentApprove: "agent:approve", agentGetConfig: "agent:get-config", agentSaveConfig: "agent:save-config", agentEvent: "agent:event", mcpChanged: "mcp:changed"
+  mcpSetEnabled: "mcp:set-enabled", mcpSetToolEnabled: "mcp:set-tool-enabled", mcpReconnect: "mcp:reconnect", mcpCallTool: "mcp:call-tool", mcpCancelTool: "mcp:cancel-tool", mcpApprove: "mcp:approve", agentSend: "agent:send", agentCancel: "agent:cancel", agentApprove: "agent:approve", agentGetConfig: "agent:get-config", agentSaveConfig: "agent:save-config", agentEvent: "agent:event", mcpChanged: "mcp:changed"
 } as const;
