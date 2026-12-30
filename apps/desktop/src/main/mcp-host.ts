@@ -2,7 +2,7 @@ import { app, ipcMain } from "electron";
 import { randomUUID } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { consumeCapability, hashArguments, issueCapability, validateToolArguments } from "./mcp-security";
-import { chmod, mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
@@ -17,7 +17,7 @@ import { McpEgressBroker } from "./mcp-egress";
 import { registerMcpApprovalResolveHandler } from "./mcp-approval-ipc";
 
 type Transport = StdioClientTransport | StreamableHTTPClientTransport;
-type Entry = { config: McpServerConfig; client?: Client; transport?: Transport; egressBroker?: McpEgressBroker; state: McpServerState; generation: number; retry?: NodeJS.Timeout; retries: number; closing: boolean };
+type Entry = { config: McpServerConfig; client?: Client; transport?: Transport; egressBroker?: McpEgressBroker; egressBrokerDir?: string; state: McpServerState; generation: number; retry?: NodeJS.Timeout; retries: number; closing: boolean };
 const entries = new Map<string, Entry>();
 const toolCalls = new Map<string, AbortController>();
 const childPids = new Map<string, number>();
@@ -229,7 +229,7 @@ function redactMcpValue(value: unknown, config: McpServerConfig) {
   for (const secret of configSecrets(config)) safe = safe.split(secret).join("[redacted]");
   return JSON.parse(safe);
 }
-function makeTransport(config: McpServerConfig, egressSocketPath?: string): Transport {
+function makeTransport(config: McpServerConfig, egressSocketPath?: string, egressSocketDir?: string): Transport {
   if (config.transport === "stdio") {
     if (!config.command?.trim()) throw new Error("stdio command is required");
     const inherited = ["PATH", "HOME", "USER", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "SYSTEMROOT", "WINDIR", "TEMP", "TMP", "TMPDIR", "LANG", "LC_ALL"];
@@ -254,8 +254,10 @@ function makeTransport(config: McpServerConfig, egressSocketPath?: string): Tran
       env,
       proxyPath: app.isPackaged ? join(process.resourcesPath, "app.asar.unpacked", "apps", "desktop", "dist-electron", "main", "mcp-stdio-proxy.js") : join(__dirname, "mcp-stdio-proxy.js"),
       egressBridgePath: app.isPackaged ? join(process.resourcesPath, "app.asar.unpacked", "apps", "desktop", "dist-electron", "main", "mcp-egress-bridge.js") : join(__dirname, "mcp-egress-bridge.js"),
+      runtimePaths: [process.execPath],
       windowsJobScriptPath: app.isPackaged ? join(process.resourcesPath, "mcp-windows-job.ps1") : join(app.getAppPath(), "apps", "desktop", "src", "main", "mcp-windows-job.ps1"),
       egressSocketPath,
+      egressSocketDir,
       allowUnsandboxed: process.env.BROWSER_MCP_ALLOW_UNSANDBOXED_STDIO === "1",
       executables
     });
@@ -302,8 +304,11 @@ async function close(entry: Entry) {
   );
   if (pid) childPids.delete(entry.config.id);
   const broker = entry.egressBroker;
+  const brokerDir = entry.egressBrokerDir;
   entry.egressBroker = undefined;
+  entry.egressBrokerDir = undefined;
   if (broker) await broker.close();
+  if (brokerDir) await rm(brokerDir, { recursive: true, force: true });
   entry.closing = false;
 }
 function shortText(value: unknown, max = 500): string | undefined {
@@ -347,14 +352,17 @@ async function connect(entry: Entry, retrying = false) {
   try {
     const client = new Client({ name: "Browser", version: app.getVersion() || "0.1.0" });
     let egressSocketPath: string | undefined;
+    let egressSocketDir: string | undefined;
     if (entry.config.transport === "stdio" && process.platform === "linux" && process.env.BROWSER_MCP_ALLOW_UNSANDBOXED_STDIO !== "1") {
-      const socketPath = join("/var/tmp", "bmcp-" + randomUUID() + ".sock");
+      egressSocketDir = await mkdtemp(join("/var/tmp", "bmcp-" + randomUUID() + "-"));
+      const socketPath = join(egressSocketDir, "egress.sock");
       const allowlist = domainRules("BROWSER_MCP_EGRESS_ALLOWLIST");
       const broker = new McpEgressBroker(socketPath, allowlist.length ? allowlist : domainRules("BROWSER_MCP_DOMAIN_ALLOWLIST"));
       egressSocketPath = await broker.start();
       entry.egressBroker = broker;
+      entry.egressBrokerDir = egressSocketDir;
     }
-    const transport = makeTransport(entry.config, egressSocketPath);
+    const transport = makeTransport(entry.config, egressSocketPath, egressSocketDir);
     entry.client = client;
     entry.transport = transport;
     transport.onerror = error => {
