@@ -11,6 +11,8 @@ files:
   - packages/shared/dist/**/*
   - "!**/*.map"
 asar: true
+asarUnpack:
+  - node_modules/sql.js/dist/sql-wasm.wasm
 npmRebuild: false
 linux:
   category: Utility
