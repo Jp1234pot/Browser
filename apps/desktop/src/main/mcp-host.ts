@@ -324,6 +324,7 @@ export async function callMcpTool(serverId: string, name: string, args: Record<s
   const entry = requireEntry(serverId);
   if (!args || typeof args !== "object" || Array.isArray(args) || JSON.stringify(args).length > 64000) throw new McpToolCallError("MCP_INVALID_ARGUMENTS", "MCP tool arguments are invalid or exceed the 64 KB limit.");
   if (entry.state.status !== "connected" || !entry.client) throw new McpToolCallError("MCP_UNAVAILABLE", "MCP server is not connected.");
+  const client = entry.client;
   const primitive = entry.state.primitives.find(item => item.kind === "tool" && item.name === name);
   if (!primitive) throw new McpToolCallError("MCP_TOOL_NOT_FOUND", "Tool not found on this server.");
   if (!isMcpToolEnabled(serverId, name)) throw new McpToolCallError("MCP_CONSENT_REVOKED", "This MCP tool is not enabled. Opt in through MCP Manager first.");
@@ -331,8 +332,9 @@ export async function callMcpTool(serverId: string, name: string, args: Record<s
   try {
     await authorizeMcpCall(entry, name, args, primitive, signal, contextUrl);
     if (signal?.aborted) throw new McpToolCallError("MCP_CALL_CANCELLED", "The MCP tool call was cancelled.");
-    if (entry.state.status !== "connected" || !entry.client || !isMcpToolEnabled(serverId, name)) throw new McpToolCallError("MCP_CONSENT_REVOKED", "MCP server or tool consent changed before dispatch.");
-    const result = await timeout(entry.client.callTool({ name, arguments: args }, { signal }), CALL_TIMEOUT, "MCP tool call");
+    if (entry.state.status !== "connected" || entry.client !== client) throw new McpToolCallError("MCP_SERVER_CHANGED", "The MCP server changed while approval was pending. Request the action again.");
+    if (!isMcpToolEnabled(serverId, name)) throw new McpToolCallError("MCP_CONSENT_REVOKED", "MCP tool consent changed before dispatch.");
+    const result = await timeout(client.callTool({ name, arguments: args }, { signal }), CALL_TIMEOUT, "MCP tool call");
     if (JSON.stringify(result).length > 1000000) throw new McpToolCallError("MCP_RESULT_TOO_LARGE", "MCP tool result exceeds the 1 MB limit.");
     return redactMcpValue(result, entry.config);
   } catch (error) {
