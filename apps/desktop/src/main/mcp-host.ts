@@ -256,7 +256,7 @@ async function close(entry: Entry) {
     ms => new Promise(resolve => setTimeout(resolve, ms)),
     childPid => {
       try { process.kill(childPid, 0); return true; }
-      catch (error) { return error && typeof error === "object" && "code" in error && error.code === "EPERM"; }
+      catch (error) { return Boolean(error && typeof error === "object" && "code" in error && error.code === "EPERM"); }
     }
   );
   if (pid) childPids.delete(entry.config.id);
