@@ -23,8 +23,9 @@ test("Windows Job Object closes all MCP descendants with its wrapper", { skip: p
       catch { await new Promise(resolve => setTimeout(resolve, 100)); }
     }
     assert.ok(descendantPid > 0, "MCP fixture should spawn a descendant");
+    const exited = new Promise<void>(resolve => wrapper.once("exit", () => resolve()));
     wrapper.kill();
-    await new Promise<void>(resolve => wrapper.once("exit", () => resolve()));
+    await exited;
     let alive = true;
     for (let attempt = 0; attempt < 50; attempt++) {
       try {
