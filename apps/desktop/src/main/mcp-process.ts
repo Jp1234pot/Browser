@@ -83,7 +83,7 @@ export function buildMcpProcessLaunch(input: {
       env: proxyEnv,
       cwd,
       sandboxed: false,
-      isolation: "Windows Job Object: kill-on-close, active-process limit, per-process CPU time and 8 GiB process/job memory caps; filesystem and network isolation are not provided"
+      isolation: "Windows Job Object: kill-on-close, active-process limit, 50% hard CPU-rate cap, active-process limit, and 8 GiB process/job memory caps; filesystem and network isolation are not provided"
     };
   } else if (platform === "win32" && !input.allowUnsandboxed) {
     throw new Error("Windows MCP Job Object helper is unavailable. The server was blocked rather than launched without process containment.");
