@@ -6,7 +6,7 @@ import { join } from "node:path";
 import type { AgentEvent, AgentToolCall, LlmConfig } from "@browser/shared";
 import { callMcpTool, getMcpServers, getMcpToolDomain } from "./mcp-host";
 import { browserTools, browserToolDomain, callBrowserTool, getActiveBrowserTabId, getActiveBrowserPageUrl, createAgentBrowserPage, closeAgentBrowserPage } from "./browser-tools";
-import { nativeBrowserTools, callNativeBrowserTool, isNativeBrowserTool } from "./browser-native";
+import { nativeBrowserTools, callNativeBrowserTool, getNativeBrowserTabId, nativeBrowserToolDomain, isNativeBrowserTool } from "./browser-native";
 import { createLlmClient, type ModelTool } from "./llm-client";
 import { isMcpToolEnabled } from "./store";
 import { consumeCapability, hashArguments, issueCapability, HashChainTrace, RunCircuitBreaker, quarantineToolData, revokeCapabilities } from "./mcp-security";
@@ -105,10 +105,15 @@ function modelSchema(value: unknown, depth = 0): Record<string, unknown> {
   return result;
 }
 function toolBindings(agentTabId: string): ToolBinding[] {
-  const bindings: ToolBinding[] = [...browserTools.filter(tool => !["browser_navigate", "browser_click", "browser_fill"].includes(tool.name)), ...nativeBrowserTools].map(tool => ({
-    modelName: tool.name, name: tool.name, domain: browserToolDomain(agentTabId), targetTabId: agentTabId,
-    annotations: tool.annotations, schema: tool.input_schema, description: tool.description
-  }));
+  const bindings: ToolBinding[] = [...browserTools.filter(tool => !["browser_navigate", "browser_click", "browser_fill"].includes(tool.name)), ...nativeBrowserTools].map(tool => {
+    const native = isNativeBrowserTool(tool.name);
+    const targetTabId = native ? getNativeBrowserTabId(agentTabId) : agentTabId;
+    return {
+      modelName: tool.name, name: tool.name,
+      domain: native ? nativeBrowserToolDomain(targetTabId) : browserToolDomain(agentTabId),
+      targetTabId, annotations: tool.annotations, schema: tool.input_schema, description: tool.description
+    };
+  });
   for (const server of getMcpServers()) {
     if (!server.enabled || server.status !== "connected") continue;
     for (const primitive of server.primitives.filter(item => item.kind === "tool" && item.enabled === true)) {
@@ -296,6 +301,10 @@ async function executeBinding(binding: ToolBinding, args: Record<string, unknown
     if (binding.serverId) {
       const call = callMcpTool(binding.serverId, binding.name, args, controller.signal, getActiveBrowserPageUrl(binding.targetTabId), callId, { runId, token: capability });
       return await Promise.race([call, stopped]);
+    }
+    if (isNativeBrowserTool(binding.name)) {
+      const currentTabId = getNativeBrowserTabId(binding.targetTabId);
+      if (currentTabId !== binding.targetTabId || nativeBrowserToolDomain(currentTabId) !== binding.domain) throw new Error("The selected Agent tab or origin changed after tool authorization. Request the action again.");
     }
     if (!consumeCapability(capability, { runId, origin: binding.domain, toolNamespace: "browser:" + binding.name, argsHash: hashArguments(args) })) throw new Error("Tool call capability is invalid, expired, or already consumed.");
     if (binding.name === "ask_human") return await humanQuestions.ask(runId, callId, String(args.question ?? ""), controller.signal, notice => emit({ type: "human-question", ...notice }));

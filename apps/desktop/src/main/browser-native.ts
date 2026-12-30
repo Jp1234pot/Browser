@@ -22,10 +22,11 @@ const target = {
   role: { type: "string", minLength: 1, maxLength: 80 },
   name: { type: "string", minLength: 1, maxLength: 512 },
   text: { type: "string", minLength: 1, maxLength: 512 },
-  frameUrl: { type: "string", minLength: 1, maxLength: 2048 }
+  frameUrl: { type: "string", minLength: 1, maxLength: 2048 },
+  frameIndex: { type: "integer", minimum: 0, maximum: 31 }
 };
 const targetRequired: string[] = [];
-const targetSchema = (extra: Record<string, unknown>, required: string[] = targetRequired) => schema({ ...target, ...extra }, required);
+const targetSchema = (extra: Record<string, unknown>, required: string[] = targetRequired) => schema({ ...target, ...extra, anyOf: [{ required: ["refId"] }, { required: ["selector"] }, { required: ["role", "name"] }, { required: ["text"] }] }, required);
 
 export const nativeBrowserTools = [
   { name: "browser_navigate", description: "Navigate the selected Agent tab, record redirects, and classify navigation failures. Only HTTP and HTTPS are allowed.", input_schema: schema({ url: { type: "string", minLength: 8, maxLength: 8192 } }, ["url"]), annotations: { readOnlyHint: false, destructiveHint: false } },
@@ -48,8 +49,9 @@ export function resolveTabTarget(tabIds: string[], requested?: string, active?: 
 
 export function classifyNavigationError(error: unknown) {
   const value = error && typeof error === "object" ? error as { code?: unknown; message?: unknown; errno?: unknown } : {};
-  const code = String(value.code ?? value.errno ?? "").toUpperCase();
   const message = String(value.message ?? error ?? "");
+  const embeddedCode = message.match(/ERR_[A-Z0-9_]+/)?.[0] ?? "";
+  const code = String(value.code ?? value.errno ?? embeddedCode).toUpperCase();
   const transientCodes = new Set(["ERR_ABORTED", "ERR_TIMED_OUT", "ERR_CONNECTION_RESET", "ERR_CONNECTION_CLOSED", "ERR_CONNECTION_REFUSED", "ERR_NETWORK_CHANGED", "ERR_NAME_NOT_RESOLVED", "ERR_INTERNET_DISCONNECTED", "ERR_HTTP2_PROTOCOL_ERROR"]);
   const permanentCodes = new Set(["ERR_INVALID_URL", "ERR_UNSAFE_REDIRECT", "ERR_BLOCKED_BY_CLIENT", "ERR_CERT_AUTHORITY_INVALID", "ERR_CERT_COMMON_NAME_INVALID", "ERR_SSL_PROTOCOL_ERROR"]);
   if (transientCodes.has(code) || /timeout|temporar|connection reset|network changed|internet disconnected|name not resolved/i.test(message)) return { kind: "transient" as const, code: code || "NAVIGATION_TRANSIENT", message: message.slice(0, 500) };
@@ -58,8 +60,19 @@ export function classifyNavigationError(error: unknown) {
 }
 
 function js(value: unknown) { return JSON.stringify(value); }
+export function getNativeBrowserTabId(fallback?: string) {
+  if (selectedTabId && host.getActivePage(selectedTabId)) return selectedTabId;
+  selectedTabId = fallback;
+  return fallback;
+}
+export function nativeBrowserToolDomain(tabId?: string) {
+  const page = host.getActivePage(tabId ?? getNativeBrowserTabId());
+  try { return page ? new URL(page.state.url).origin : "browser: no active Agent tab"; }
+  catch { return "browser: local"; }
+}
 function pageFor(tabId?: string) {
-  const id = selectedTabId ?? tabId;
+  const selected = selectedTabId && host.getActivePage(selectedTabId) ? selectedTabId : undefined;
+  const id = selected ?? tabId;
   const page = host.getActivePage(id);
   if (!page || page.webContents.isDestroyed()) throw new Error("The target browser tab is no longer available.");
   return page;
@@ -110,7 +123,9 @@ const resolveScript = (input: Record<string, unknown>) => `(() => {
 
 async function resolveElement(page: Page, args: Record<string, unknown>) {
   const frameUrl = typeof args.frameUrl === "string" ? args.frameUrl : "";
-  const frame = frameUrl ? page.webContents.mainFrame.framesInSubtree.find(item => item.url === frameUrl) : page.webContents.mainFrame;
+  const frameIndex = Number.isInteger(args.frameIndex) ? Number(args.frameIndex) : -1;
+  const frames = page.webContents.mainFrame.framesInSubtree;
+  const frame = frameIndex >= 0 ? frames[frameIndex] : frameUrl ? frames.find(item => item.url === frameUrl) : page.webContents.mainFrame;
   if (!frame) throw new Error("The requested frame is no longer available.");
   let lastError: unknown;
   for (let attempt = 0; attempt < MAX_RETRIES; attempt++) {
@@ -134,7 +149,7 @@ async function snapshot(page: Page, args: Record<string, unknown>) {
   const main = page.webContents.mainFrame;
   const frames = main.framesInSubtree.slice(0, 32);
   const output = [];
-  for (const frame of frames) {
+  for (const [frameIndex, frame] of frames.entries()) {
     const frameUrl = frame.url, depth = frameDepth(frame);
     try {
       const result = await frame.executeJavaScript(`(() => {
@@ -153,9 +168,9 @@ async function snapshot(page: Page, args: Record<string, unknown>) {
         return { title: document.title, url: location.href, documentGeneration: state.generation, interactive: items, landmarks: tree, text: (document.body?.innerText || "").slice(0,12000) };
       })()`);
       if (frame.url !== frameUrl) throw new Error("Frame navigated while snapshot was being collected.");
-      output.push({ frameUrl, ...provenance(frameUrl, main.url, depth), ...result });
+      output.push({ frameIndex, frameUrl, ...provenance(frameUrl, main.url, depth), ...result });
     } catch (error) {
-      output.push({ frameUrl, ...provenance(frameUrl, main.url, depth), unavailable: true, reason: String(error).slice(0,300) });
+      output.push({ frameIndex, frameUrl, ...provenance(frameUrl, main.url, depth), unavailable: true, reason: String(error).slice(0,300) });
     }
   }
   return { title: page.state.title, url: page.state.url, frameCount: frames.length, truncatedFrames: Math.max(0, main.framesInSubtree.length - frames.length), frames: output };
@@ -205,7 +220,7 @@ export async function callNativeBrowserTool(name: string, args: Record<string, u
     if (action === "create") {
       if (!host.createAgentPage) throw new Error("Agent tab creation is unavailable.");
       const url = String(args.url || "about:blank");
-      if (url !== "about:blank" && !/^https?:\\/\\//i.test(url)) throw new Error("Only HTTP and HTTPS tabs are allowed.");
+      if (url !== "about:blank" && !url.startsWith("https://") && !url.startsWith("http://")) throw new Error("Only HTTP and HTTPS tabs are allowed.");
       const created = await host.createAgentPage(url);
       selectedTabId = created; host.activateAgentPage?.(created);
       return { created: true, tabId: created, tabs: host.listAgentPages?.() ?? [] };
@@ -230,13 +245,25 @@ export async function callNativeBrowserTool(name: string, args: Record<string, u
     if (!["http:", "https:"].includes(url.protocol)) throw Object.assign(new Error("Only HTTP and HTTPS navigation is allowed."), { code: "ERR_INVALID_URL" });
     const redirects: string[] = [];
     const onRedirect = (_event: Electron.Event, nextUrl: string) => { if (redirects.length < 20) redirects.push(nextUrl.slice(0,2048)); };
+    const stop = () => { if (!page.webContents.isDestroyed()) page.webContents.stop(); };
+    let abortHandler: (() => void) | undefined;
+    const aborted = new Promise<never>((_, reject) => {
+      abortHandler = () => { stop(); reject(new Error("Tool call cancelled")); };
+      signal.addEventListener("abort", abortHandler, { once: true });
+    });
     page.webContents.on("will-redirect", onRedirect);
     let attempts = 0;
     try {
       while (true) {
         if (signal.aborted) throw new Error("Tool call cancelled");
-        try { await page.webContents.loadURL(url.toString()); break; }
-        catch (error) {
+        try {
+          const load = new Promise<void>((resolve, reject) => {
+            const timer = setTimeout(() => { stop(); reject(Object.assign(new Error("Navigation timed out."), { code: "ERR_TIMED_OUT" })); }, 45000);
+            page.webContents.loadURL(url.toString()).then(() => { clearTimeout(timer); resolve(); }, error => { clearTimeout(timer); reject(error); });
+          });
+          await Promise.race([load, aborted]);
+          break;
+        } catch (error) {
           const classification = classifyNavigationError(error);
           const retryable = classification.kind === "transient" && ["ERR_TIMED_OUT", "ERR_CONNECTION_RESET", "ERR_CONNECTION_CLOSED", "ERR_NETWORK_CHANGED"].includes(classification.code);
           if (!retryable || attempts >= 1) throw Object.assign(new Error(classification.message), { code: classification.code, classification: classification.kind, redirects, attempts: attempts + 1 });
@@ -245,7 +272,10 @@ export async function callNativeBrowserTool(name: string, args: Record<string, u
         }
       }
       return { navigated: true, url: page.webContents.getURL(), redirects, attempts: attempts + 1 };
-    } finally { page.webContents.removeListener("will-redirect", onRedirect); }
+    } finally {
+      if (abortHandler) signal.removeEventListener("abort", abortHandler);
+      page.webContents.removeListener("will-redirect", onRedirect);
+    }
   }
   if (name === "browser_click" || name === "browser_fill") {
     const resolved = await resolveElement(page, args);
@@ -254,7 +284,7 @@ export async function callNativeBrowserTool(name: string, args: Record<string, u
   if (name === "browser_snapshot") return snapshot(page, args);
   if (name === "browser_frames") {
     const main = page.webContents.mainFrame;
-    return { frames: main.framesInSubtree.slice(0,64).map((frame, index) => ({ frameId: "frame-" + index, url: frame.url, name: frame.name, parentFrameUrl: frame.parent?.url ?? null, ...provenance(frame.url, main.url, frameDepth(frame)) })) };
+    return { frames: main.framesInSubtree.slice(0,64).map((frame, index) => ({ frameId: "frame-" + index, frameIndex: index, url: frame.url, name: frame.name, parentFrameUrl: frame.parent?.url ?? null, ...provenance(frame.url, main.url, frameDepth(frame)) })) };
   }
   if (name === "browser_wait") return waitFor(page, args, signal);
   if (name === "browser_scroll") {
@@ -274,15 +304,32 @@ export async function callNativeBrowserTool(name: string, args: Record<string, u
       if(${js(direction)}==="left") el.scrollBy({left:-delta,behavior:"instant"});
       window.__browserScrollTarget=el; return {container:el===document.scrollingElement?"document":el.tagName.toLowerCase(),before};
     })()`);
-    await new Promise(resolve => setTimeout(resolve, settle));
-    const after = await page.webContents.executeJavaScript(`(() => { const el=window.__browserScrollTarget || document.scrollingElement || document.documentElement; return {top:el.scrollTop,left:el.scrollLeft,height:el.scrollHeight,width:el.scrollWidth}; })()`);
-    return { ...result, after, lazyLoadSettled: result.before.height===after.height && result.before.width===after.width };
+    let after = result.before;
+    let stableSamples = 0;
+    for (let sample = 0; sample < 12; sample++) {
+      await new Promise(resolve => setTimeout(resolve, Math.max(100, Math.min(500, settle / 2))));
+      const next = await page.webContents.executeJavaScript(`(() => { const el=window.__browserScrollTarget || document.scrollingElement || document.documentElement; return {top:el.scrollTop,left:el.scrollLeft,height:el.scrollHeight,width:el.scrollWidth}; })()`);
+      stableSamples = next.height === after.height && next.width === after.width ? stableSamples + 1 : 0;
+      after = next;
+      if (stableSamples >= 2) break;
+    }
+    return { ...result, after, lazyLoadSettled: stableSamples >= 2, stableSamples };
   }
   if (name === "browser_select" || name === "browser_check" || name === "browser_press_key" || name === "browser_hover") {
     const resolved = await resolveElement(page, args);
-    const operation = name === "browser_select" ? `if(!(el instanceof HTMLSelectElement)) throw new Error("Target is not a select control."); const value=${js(String(args.value ?? ""))}; const label=${js(String(args.label ?? ""))}; const option=Array.from(el.options).find(o=>o.value===value || (label && o.text.trim()===label)); if(!option) throw new Error("Select option was not found."); el.value=option.value; el.dispatchEvent(new Event("input",{bubbles:true})); el.dispatchEvent(new Event("change",{bubbles:true})); return {selected:true,value:el.value,label:option.text};` :
-      name === "browser_check" ? `if(!(el instanceof HTMLInputElement) || !["checkbox","radio"].includes(el.type)) throw new Error("Target is not a checkbox or radio."); const checked=${js(args.checked === true)}; if(el.checked!==checked) { el.checked=checked; el.dispatchEvent(new Event("input",{bubbles:true})); el.dispatchEvent(new Event("change",{bubbles:true})); } return {checked:el.checked};` :
-      name === "browser_hover" ? `const r=el.getBoundingClientRect(); const x=r.left+r.width/2,y=r.top+r.height/2; for(const type of ["pointerover","pointerenter","mouseover","mouseenter","mousemove"]) el.dispatchEvent(new MouseEvent(type,{bubbles:true,clientX:x,clientY:y,view:window})); return {hovered:true};` :
+    if (name === "browser_press_key") {
+      await resolved.frame.executeJavaScript(`(() => { const {el}=${resolveScript(args)}; el.focus(); })()`);
+      const key = String(args.key || "");
+      const allowed = /^(Enter|Tab|Escape|Backspace|Delete|ArrowUp|ArrowDown|ArrowLeft|ArrowRight|Home|End|PageUp|PageDown|Space|[A-Za-z0-9])$/;
+      if (!allowed.test(key)) throw new Error("Unsupported key.");
+      const modifiers = (Array.isArray(args.modifiers) ? args.modifiers : []).map(value => ({ Control: "control", Alt: "alt", Shift: "shift", Meta: "meta" } as Record<string, string>)[String(value)]).filter((value): value is string => Boolean(value));
+      page.webContents.sendInputEvent({ type: "keyDown", keyCode: key === "Space" ? " " : key, modifiers });
+      page.webContents.sendInputEvent({ type: "keyUp", keyCode: key === "Space" ? " " : key, modifiers });
+      return { pressed: key, modifiers };
+    }
+    const operation = name === "browser_select" ? `if(!(el instanceof HTMLSelectElement)) throw new Error("Target is not a select control."); const value=${js(String(args.value ?? ""))}; const label=${js(String(args.label ?? ""))}; const option=Array.from(el.options).find(o=>o.value===value || (label && o.text.trim()===label)); if(!option) throw new Error("Select option was not found."); const setter=Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,"value")?.set; setter?.call(el,option.value); el.dispatchEvent(new Event("input",{bubbles:true})); el.dispatchEvent(new Event("change",{bubbles:true})); return {selected:true,value:el.value,label:option.text};` :
+      name === "browser_check" ? `if(!(el instanceof HTMLInputElement) || !["checkbox","radio"].includes(el.type)) throw new Error("Target is not a checkbox or radio."); const checked=${js(args.checked === true)}; if(el.checked!==checked) { if(el.type==="radio" && !checked) throw new Error("A radio control cannot be unchecked directly."); el.click(); } return {checked:el.checked};` :
+      name === "browser_hover" ? `const r=el.getBoundingClientRect(); const x=r.left+r.width/2,y=r.top+r.height/2; for(const type of ["pointerover","pointerenter"]) el.dispatchEvent(new PointerEvent(type,{bubbles:true,clientX:x,clientY:y,view:window})); for(const type of ["mouseover","mouseenter","mousemove"]) el.dispatchEvent(new MouseEvent(type,{bubbles:true,clientX:x,clientY:y,view:window})); return {hovered:true};` :
       `const key=${js(String(args.key || ""))}; const allowed=/^(Enter|Tab|Escape|Backspace|Delete|ArrowUp|ArrowDown|ArrowLeft|ArrowRight|Home|End|PageUp|PageDown|Space|[A-Za-z0-9])$/; if(!allowed.test(key)) throw new Error("Unsupported key."); el.focus(); const modifiers=${js(Array.isArray(args.modifiers)?args.modifiers:[])}; const init={key:key==="Space"?" ":key,bubbles:true,cancelable:true,ctrlKey:modifiers.includes("Control"),altKey:modifiers.includes("Alt"),shiftKey:modifiers.includes("Shift"),metaKey:modifiers.includes("Meta")}; el.dispatchEvent(new KeyboardEvent("keydown",init)); if(key==="Enter" && el instanceof HTMLElement && el.form) el.form.requestSubmit(); else if(key==="Space" && el instanceof HTMLElement) el.click(); el.dispatchEvent(new KeyboardEvent("keyup",init)); return {pressed:key,modifiers};`;
     if (name === "browser_press_key") {
       await resolved.frame.executeJavaScript(`(() => { const {el}=${resolveScript(args)}; el.focus(); })()`);
