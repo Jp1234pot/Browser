@@ -193,7 +193,7 @@ async function snapshot(page: Page, args: Record<string, unknown>) {
         }
         const signals = { hiddenDomText: hiddenDomText.slice(0,100), offscreenText: offscreenText.slice(0,100), ariaText, altText, webmcpText };
         return { title: document.title, url: location.href, documentGeneration: state.generation, interactive: items, landmarks: tree, text: (document.body?.innerText || "").slice(0,12000), webmcp: webmcpNodes, signals };
-      })()`) as { tag: string; type: string; role: string; label: string; text: string; isSubmit: boolean; isFileInput: boolean; formAction: string }; as { interactive: unknown[]; [key: string]: unknown };
+      })()`) as { interactive: unknown[]; [key: string]: unknown };
       if (frame.url !== frameUrl) throw new Error("Frame navigated while snapshot was being collected.");
       remainingNodes -= result.interactive.length;
       output.push({ frameIndex, ...provenance(frameUrl, main.url, depth), ...result });
