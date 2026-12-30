@@ -52,7 +52,7 @@ export interface AgentAPI {
   cancel(sessionId: string): Promise<void>;
   approve(approvalId: string, decision: "once" | "allow" | "deny"): Promise<void>;
   answerHuman(questionId: string, answer: string): Promise<void>;
-  replayLast(sessionId: string): Promise<{ runId: string; eventCount: number; truncated: boolean }>;
+  replayLast(sessionId: string): Promise<{ runId: string; eventCount: number; truncated: boolean; userMessage: string }>;
   getConfig(): Promise<(Omit<LlmConfig, "apiKey"> & { configured: boolean }) | null>;
   saveConfig(config: LlmConfig): Promise<void>;
   onEvent(callback: (event: AgentEvent) => void): () => void;
