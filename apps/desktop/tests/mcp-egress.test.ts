@@ -15,13 +15,13 @@ test("MCP egress broker denies hosts outside the configured allowlist", { timeou
   try {
     const response = await new Promise<string>((resolve, reject) => {
       let output = "";
-      client.on("connect", () => client.write("CONNECT blocked.example:443 HTTP/1.1\\r\\nHost: blocked.example\\r\\n\\r\\n"));
+      client.on("connect", () => client.write("CONNECT blocked.example:443 HTTP/1.1\r\nHost: blocked.example\r\n\r\n"));
       client.on("data", chunk => { output += chunk.toString(); });
       client.on("end", () => resolve(output));
       client.on("error", reject);
       setTimeout(() => reject(new Error("egress broker response timed out")), 3000);
     });
-    assert.match(response, /^HTTP\\/1\\.1 403/);
+    assert.match(response, /^HTTP\/1\.1 403/);
     assert.match(response, /Egress host is not allowlisted/);
   } finally {
     client.destroy();
