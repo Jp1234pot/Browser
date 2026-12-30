@@ -62,7 +62,7 @@ test("structured extraction rejects invalid data and retains citation URLs for v
   const result = extractStructuredData({
     schema,
     data: { answer: "Evidence-backed" },
-    evidence: { sourceUrl: "https://example.com/article", text: "Evidence-backed" },
+    evidence: { sourceUrl: "https://example.com/article", text: "Evidence-backed. The article supports the answer." },
     citations: [{ id: "snippet-1", url: "https://example.com/article", snippet: "The article supports the answer." }]
   });
   assert.equal(result.citations[0].url, "https://example.com/article");
