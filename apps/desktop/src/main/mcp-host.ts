@@ -89,12 +89,16 @@ function requestMcpApproval(input: { serverId: string; toolName: string; targetU
       const pending = pendingApprovals.get(approvalId);
       if (pending?.signal && pending.abort) pending.signal.removeEventListener("abort", pending.abort);
       pendingApprovals.delete(approvalId);
-      reject(new McpToolCallError("MCP_APPROVAL_TIMEOUT", "Approval timed out. The tool was not executed."));
+      const message = "Approval timed out. The tool was not executed.";
+      for (const contents of surfaces()) if (!contents.isDestroyed()) contents.send(IPC.agentEvent, { type: "mcp-approval-ended", approvalId, code: "MCP_APPROVAL_TIMEOUT", message });
+      reject(new McpToolCallError("MCP_APPROVAL_TIMEOUT", message));
     }, 55000);
     const abort = () => {
       pendingApprovals.delete(approvalId);
       clearTimeout(timer);
-      reject(new McpToolCallError("MCP_APPROVAL_CANCELLED", "Approval was cancelled. The tool was not executed."));
+      const message = "Approval was cancelled. The tool was not executed.";
+      for (const contents of surfaces()) if (!contents.isDestroyed()) contents.send(IPC.agentEvent, { type: "mcp-approval-ended", approvalId, code: "MCP_APPROVAL_CANCELLED", message });
+      reject(new McpToolCallError("MCP_APPROVAL_CANCELLED", message));
     };
     pendingApprovals.set(approvalId, { resolve: finish, timer, signal, abort });
     signal?.addEventListener("abort", abort, { once: true });
