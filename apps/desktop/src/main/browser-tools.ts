@@ -96,13 +96,23 @@ async function withMutationEvidence(page: ActivePage, tool: string, action: () =
   let beforeError: string | undefined;
   try { before = await captureMutationSnapshot(page); }
   catch (error) { beforeError = String(error).slice(0, 300); }
-  const value = await action();
+  let value: unknown;
+  let actionError: unknown;
+  try { value = await action(); }
+  catch (error) { actionError = error; }
+  await new Promise(resolve => setTimeout(resolve, 100));
   let after: MutationSnapshot | undefined;
   let afterError: string | undefined;
   try { after = await captureMutationSnapshot(page); }
   catch (error) { afterError = String(error).slice(0, 300); }
-  if (before && after) return { __browserMutation: true, value, evidence: buildMutationEvidence(tool, before, after) };
-  return { __browserMutation: true, value, captureError: [beforeError, afterError].filter(Boolean).join("; ") || "Browser state snapshot unavailable." };
+  const evidence = before && after ? buildMutationEvidence(tool, before, after) : undefined;
+  const captureError = [beforeError, afterError].filter(Boolean).join("; ") || (evidence ? undefined : "Browser state snapshot unavailable.");
+  if (actionError) {
+    const failure = new Error(actionError instanceof Error ? actionError.message : String(actionError));
+    Object.assign(failure, { ...(evidence ? { mutationEvidence: evidence } : {}), ...(captureError ? { mutationCaptureError: captureError } : {}) });
+    throw failure;
+  }
+  return { __browserMutation: true, value, ...(evidence ? { evidence } : {}), ...(captureError ? { captureError } : {}) };
 }
 export function getFrameProvenance(frameUrl: string, mainUrl: string, frameDepth: number) {
   const originOf = (value: string) => {
