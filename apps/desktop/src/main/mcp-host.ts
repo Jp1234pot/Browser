@@ -83,7 +83,7 @@ function safeApprovalValue(value: unknown, key = "", depth = 0): unknown {
   if (depth >= 4) return "[nested value omitted]";
   if (Array.isArray(value)) return value.slice(0, 8).map(item => safeApprovalValue(item, key, depth + 1)).concat(value.length > 8 ? ["…[items omitted]"] : []);
   if (typeof value === "object") {
-    const entries = Object.entries(value as Record<string, unknown>).slice(0, 24).map(([childKey, child]) => [childKey, safeApprovalValue(child, childKey, depth + 1)]);
+    const entries: [string, unknown][] = Object.entries(value as Record<string, unknown>).slice(0, 24).map(([childKey, child]): [string, unknown] => [childKey, safeApprovalValue(child, childKey, depth + 1)]);
     if (Object.keys(value as object).length > 24) entries.push(["…", "[fields omitted]"]);
     return Object.fromEntries(entries);
   }
