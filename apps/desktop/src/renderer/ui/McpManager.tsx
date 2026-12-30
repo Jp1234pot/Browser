@@ -4,6 +4,7 @@ import type { McpServerState, McpTransportKind } from "@browser/shared";
 const initial = { name: "", transport: "stdio" as McpTransportKind, command: "", args: "", cwd: "", env: "", url: "", bearerTokenEnv: "", headers: "" };
 function safeMcpPreview(value: unknown, key = "", depth = 0): unknown {
   if (/(token|secret|password|api[-_]?key|authorization|cookie|credential|session)/i.test(key)) return "[redacted]";
+  if (key === "dataUrl") return "[image omitted]";
   if (typeof value === "string") return value.length > 1200 ? value.slice(0, 1200) + "…[truncated]" : value;
   if (value == null || typeof value === "number" || typeof value === "boolean") return value;
   if (depth >= 4) return "[nested value omitted]";
