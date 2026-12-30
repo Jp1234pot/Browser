@@ -67,6 +67,31 @@ test("JSONL task state persists plan progress, visited URLs, pending checkpoints
   assert.equal(recovered?.lastError?.code, "ETIMEDOUT");
 });
 
+test("resume updates the existing task identity and preserves durable progress", async t => {
+  const directory = await mkdtemp(join(tmpdir(), "browser-agent-resume-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const first = new AgentTaskStore(directory);
+  const task = await first.create("session-before", randomUUID());
+  await first.update(task.taskId, state => {
+    state.status = "interrupted";
+    state.planSteps.push({ id: "step-kept", tool: "browser_snapshot", argsHash: "hash", status: "completed", attempts: 1, updatedAt: Date.now() });
+    state.completedStepIds.push("step-kept");
+    state.pendingCheckpoints.push({ id: "checkpoint-kept", stepId: "step-next", kind: "form-submit", tool: "browser_click", target: "#submit", status: "approved", createdAt: Date.now() });
+    state.actionFingerprints.push("fingerprint-kept");
+  });
+  const nextRunId = randomUUID();
+  await first.resume(task.taskId, "session-after", nextRunId);
+  const restarted = new AgentTaskStore(directory);
+  const resumed = await restarted.get(task.taskId);
+  assert.equal(resumed?.taskId, task.taskId);
+  assert.equal(resumed?.runId, nextRunId);
+  assert.equal(resumed?.sessionId, "session-after");
+  assert.equal(resumed?.status, "running");
+  assert.deepEqual(resumed?.completedStepIds, ["step-kept"]);
+  assert.equal(resumed?.pendingCheckpoints[0].id, "checkpoint-kept");
+  assert.deepEqual(resumed?.actionFingerprints, ["fingerprint-kept"]);
+});
+
 test("startup recovery marks unfinished tasks interrupted without discarding pending checkpoints", async t => {
   const directory = await mkdtemp(join(tmpdir(), "browser-agent-recovery-"));
   t.after(() => rm(directory, { recursive: true, force: true }));
