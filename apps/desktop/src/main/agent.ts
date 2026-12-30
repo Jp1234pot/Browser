@@ -390,7 +390,7 @@ async function runSessionWithCassette(sessionId: string, userMessage: string, ru
         emit({ type: "tool-start", call, domain: binding.domain });
         cassette.appendToolCall({
           callId: call.id, tool: binding.name, ...(binding.serverId ? { serverId: binding.serverId } : {}), origin: binding.domain,
-          argsHash: hashArguments(requested.arguments), arguments: displayArguments(requested.arguments, binding.name === "browser_fill"),
+          argsHash: hashArguments(displayArguments(requested.arguments, binding.name === "browser_fill")), arguments: displayArguments(requested.arguments, binding.name === "browser_fill"),
           schemaHash: createHash("sha256").update(JSON.stringify(binding.schema)).digest("hex")
         });
         const scope = scopeKey(binding, requested.arguments);
