@@ -5,7 +5,7 @@ import fs from "node:fs";
 async function probe() {
   const proxy = new URL(process.env.HTTP_PROXY);
   const status = fs.readFileSync("/proc/self/status", "utf8");
-  const capEff = BigInt("0x" + (status.match(/^CapEff:\\s+([0-9a-f]+)/m)?.[1] ?? "0"));
+  const capEff = BigInt("0x" + (status.match(/^CapEff:\s+([0-9a-f]+)/m)?.[1] ?? "0"));
   const direct = await new Promise(resolve => {
     const socket = net.connect({ host: "1.1.1.1", port: 443 });
     socket.setTimeout(750);
