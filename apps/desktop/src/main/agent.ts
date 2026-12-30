@@ -115,7 +115,7 @@ function toolBindings(): ToolBinding[] {
 }
 function scopeKey(binding: ToolBinding, args: Record<string, unknown>) { const digest = createHash("sha256").update(JSON.stringify(args)).digest("hex").slice(0, 20); return binding.domain + "|" + (binding.serverId ?? "browser") + ":" + binding.name + ":" + (binding.targetTabId ?? "") + ":" + digest; }
 function requiresApproval(binding: ToolBinding) {
-  if (binding.name === "ask_human") return false;
+  if (!binding.serverId && binding.name === "ask_human") return false;
   return !binding.serverId && (binding.annotations?.readOnlyHint !== true || binding.annotations?.destructiveHint === true);
 }
 function jsonOutput(value: unknown) {
@@ -187,7 +187,7 @@ async function executeBinding(binding: ToolBinding, args: Record<string, unknown
       if (requiresApproval({ ...binding, annotations: tool.annotations }) && !approved) throw new Error("MCP tool permissions changed and require fresh approval.");
     }
     if (!consumeCapability(capability, { runId, origin: binding.domain, toolNamespace: (binding.serverId ?? "browser") + ":" + binding.name, argsHash: hashArguments(args) })) throw new Error("Tool call capability is invalid, expired, or already consumed.");
-    if (binding.name === "ask_human") return await humanQuestions.ask(runId, callId, String(args.question ?? ""), controller.signal, notice => emit({ type: "human-question", ...notice }));
+    if (!binding.serverId && binding.name === "ask_human") return await humanQuestions.ask(runId, callId, String(args.question ?? ""), controller.signal, notice => emit({ type: "human-question", ...notice }));
     const call = binding.serverId
       ? callMcpTool(binding.serverId, binding.name, args, controller.signal, getActiveBrowserPageUrl(binding.targetTabId), callId)
       : callBrowserTool(binding.name, args, controller.signal, binding.targetTabId, binding.domain);
@@ -294,7 +294,7 @@ async function runSession(sessionId: string, userMessage: string) {
         try {
           const output = await executeBinding(binding, requested.arguments, signal, approved, requested.id, capability, runId);
           if (output && typeof output === "object" && "isError" in output && output.isError === true) throw new Error(jsonOutput(output));
-          const serialized = untrustedToolData(binding, output);
+          const serialized = !binding.serverId && binding.name === "ask_human" ? JSON.stringify({ userResponse: String(output) }) : untrustedToolData(binding, output);
           runToolOutputChars += serialized.length;
           if (runToolOutputChars > MAX_RUN_TOOL_OUTPUT_CHARS) { controller.abort("Agent run exceeded its 64,000-character tool-output budget."); throw new Error("Agent run exceeded its 64,000-character tool-output budget."); }
           await appendTrace(sessionId, runId, trace, { type: "tool-result", callId: call.id, resultHash: createHash("sha256").update(serialized).digest("hex"), durationMs: Date.now() - started });
