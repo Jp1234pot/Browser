@@ -61,7 +61,7 @@ function extractTargets(args: Record<string, unknown>, fallback?: string): strin
 function classifyRisk(name: string, annotations?: McpPrimitive["annotations"]): RiskKind {
   const value = name.toLowerCase();
   if (/(exec|execute|eval|python|shell|terminal|command|javascript|repl|run[_:-]?(code|script))/i.test(value) || (value.startsWith("playwright:") && /evaluate|execute|eval/i.test(value))) return "code";
-  if (/(upload|download|attach[_:-]?file|set[_:-]?input[_:-]?files|save[_:-]?file)/i.test(value)) return "file";
+  if (/(upload|download|attach[_:-]?file|set[_:-]?input[_:-]?files|save[_:-]?file|write[_:-]?file|delete[_:-]?file|move[_:-]?file|copy[_:-]?file)/i.test(value)) return "file";
   if (/(auth|login|logout|credential|cookie|localstorage|sessionstorage|storage|token|password)/i.test(value)) return "auth";
   if (/(form[_:-]?submit|submit[_:-]?form|submit|send[_:-]?form)/i.test(value)) return "form";
   if (value.startsWith("playwright:")) {
@@ -111,7 +111,7 @@ async function authorizeMcpCall(entry: Entry, name: string, args: Record<string,
   const targetUrls = extractTargets(args, fallback);
   const targetUrl = targetUrls[0];
   const targetOrigins = [...new Set(targetUrls.map(value => new URL(value).origin))];
-  const targetOrigin = targetOrigins.length === 1 ? targetOrigins[0] : undefined;
+  const targetOrigin = targetOrigins.length === 1 ? targetOrigins[0] : targetOrigins.length > 1 ? "Multiple target origins" : undefined;
   const risk = classifyRisk(name, primitive.annotations);
   const denied = domainRules("BROWSER_MCP_DOMAIN_DENYLIST");
   const allowed = domainRules("BROWSER_MCP_DOMAIN_ALLOWLIST");
