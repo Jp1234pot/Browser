@@ -122,6 +122,7 @@ test("quarantined tool output carries provenance and a byte ceiling", () => {
   assert.equal(envelope.frameDepth, 2);
   assert.equal(envelope.isCrossOrigin, true);
   assert.match(envelope.content, /truncated/);
+  assert.ok(Buffer.byteLength(output, "utf8") <= 400);
 });
 
 test("circuit breaker stops repeated calls and hash-chain traces verify tampering", () => {
