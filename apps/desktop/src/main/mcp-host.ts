@@ -243,6 +243,7 @@ function makeTransport(config: McpServerConfig, egressSocketPath?: string, egres
     const executables = {
       bwrap: findExecutable("bwrap", env, process.platform),
       prlimit: findExecutable("prlimit", env, process.platform),
+      setpriv: findExecutable("setpriv", env, process.platform),
       sandboxExec: findExecutable("sandbox-exec", env, process.platform),
       ip: findExecutable("ip", env, process.platform) ?? ["/usr/sbin/ip", "/sbin/ip"].find(path => process.platform === "linux" && existsSync(path))
     };
