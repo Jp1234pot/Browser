@@ -70,6 +70,14 @@ test("stdio child teardown attempts graceful close then escalates on shutdown", 
   assert.deepEqual(signals, []);
   assert.deepEqual(waits, []);
 
+  const leaked = await stopMcpTransport(456, async () => undefined,
+    (_pid, signal) => { signals.push(signal); }, async ms => { waits.push(ms); }, () => true);
+  assert.equal(leaked, true);
+  assert.deepEqual(signals, ["SIGTERM", "SIGKILL"]);
+  assert.deepEqual(waits, [750]);
+
+  signals.length = 0;
+  waits.length = 0;
   const forced = await stopMcpTransport(654, async () => { throw new Error("transport hung"); },
     (_pid, signal) => { signals.push(signal); }, async ms => { waits.push(ms); });
   assert.equal(forced, false);
