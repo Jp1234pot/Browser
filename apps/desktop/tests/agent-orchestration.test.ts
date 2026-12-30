@@ -12,6 +12,7 @@ test("failure classification separates transient browser/network faults from per
   assert.equal(classifyAgentFailure(Object.assign(new Error("network blip"), { code: "ECONNRESET" })), "transient");
   assert.equal(classifyAgentFailure(Object.assign(new Error("Forbidden"), { code: "MCP_AUTH_403" })), "permanent");
   assert.equal(classifyAgentFailure(new Error("HTTP 404 not found")), "permanent");
+  assert.equal(classifyAgentFailure(new Error("HTTP 401 unauthorized")), "permanent");
   assert.equal(classifyAgentFailure(new Error("Tool schema violation")), "permanent");
   assert.equal(classifyAgentFailure(new Error("Capability denied")), "permanent");
   assert.equal(classifyAgentFailure(new Error("Unknown browser failure")), "unknown");
