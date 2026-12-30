@@ -57,7 +57,7 @@ export function buildMcpProcessLaunch(input: {
   } else if (platform === "darwin") {
     const sandboxExec = input.executables?.sandboxExec;
     if (sandboxExec) {
-      const profile = "(version 1) (deny default) (allow process*) (allow file-read*) (allow file-write* (subpath \"/tmp\") (subpath \"/private/tmp\")) (allow sysctl-read) (allow mach-lookup)";
+      const profile = "(version 1) (deny default) (allow process*) (allow file-read*) (allow file-write* (subpath \"/tmp\") (subpath \"/private/tmp\")) (allow sysctl-read)";
       return {
         command: process.execPath,
         args: [proxyPath, sandboxExec, "-p", profile, "/bin/sh", "-c", "ulimit -t 120 -n 64 -f 102400; exec \"$@\"", "mcp-sandbox", command, ...args],
