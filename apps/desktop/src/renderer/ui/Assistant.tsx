@@ -1,44 +1,87 @@
 import { FormEvent, useEffect, useRef, useState } from "react";
-import type { AgentEvent, AgentToolCall, LlmConfig, LlmProvider } from "@browser/shared";
+import type { AgentEvent, AgentToolCall, LlmConfig, LlmProvider, McpApprovalDecision, McpApprovalRequest, McpServerStatus, McpToolSummary } from "@browser/shared";
 import McpManager from "./McpManager";
 
 type TimelineItem = {
   id: string; kind: "user" | "assistant" | "tool" | "approval" | "notice";
   text?: string; call?: AgentToolCall; domain?: string; targetUrl?: string; result?: string;
-  status?: string; error?: string; durationMs?: number; approvalId?: string; mcpApprovalId?: string; mcpToolName?: string; allowSession?: boolean; pending?: boolean;
+  status?: "pending-approval" | "denied" | "running" | "completed" | "error" | string; error?: string; durationMs?: number; approvalId?: string; approvalRequest?: McpApprovalRequest; serverName?: string; pending?: boolean;
 };
+function safeRendererValue(value: unknown, key = "", depth = 0): unknown {
+  if (/(token|secret|password|api[-_]?key|authorization|cookie|credential|session)/i.test(key)) return "[redacted]";
+  if (typeof value === "string") {
+    const limit = /(snapshot|accessibility|accessible|aria|dom|tree)/i.test(key) ? 1800 : 1200;
+    return value.length > limit ? value.slice(0, limit) + "…[truncated]" : value;
+  }
+  if (value == null || typeof value === "number" || typeof value === "boolean") return value;
+  if (depth >= 4) return "[nested value omitted]";
+  if (Array.isArray(value)) return value.slice(0, 16).map(item => safeRendererValue(item, key, depth + 1)).concat(value.length > 16 ? ["…[items omitted]"] : []);
+  if (typeof value === "object") {
+    const entries = Object.entries(value as Record<string, unknown>).slice(0, 32).map(([childKey, child]) =>
+      [childKey, childKey === "dataUrl" ? "[image omitted]" : safeRendererValue(child, childKey, depth + 1)]);
+    if (Object.keys(value as object).length > 32) entries.push(["…", "[fields omitted]"]);
+    return Object.fromEntries(entries);
+  }
+  return String(value).slice(0, 1200);
+}
 const pretty = (value: unknown) => {
-  if (typeof value === "string") return value;
-  try { return JSON.stringify(value, null, 2); } catch { return String(value); }
+  try {
+    const parsed = typeof value === "string" ? JSON.parse(value) : value;
+    const safe = JSON.stringify(safeRendererValue(parsed), null, 2);
+    return safe.length > 12000 ? safe.slice(0, 12000) + "\n…[output truncated]" : safe;
+  } catch {
+    const raw = typeof value === "string" ? value : String(value);
+    return raw.slice(0, 6000) + (raw.length > 6000 ? "\n…[output truncated]" : "");
+  }
 };
+function ApprovalCountdown({ expiresAt }: { expiresAt: number }) {
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 250);
+    return () => clearInterval(timer);
+  }, []);
+  const seconds = Math.max(0, Math.ceil((expiresAt - now) / 1000));
+  return <span className={seconds <= 10 ? "font-semibold text-red-300" : "text-amber-200"}>{seconds > 0 ? "Expires in " + seconds + "s" : "Approval expired"}</span>;
+}
 function ToolCard({ item, onApprove }: { item: TimelineItem; onApprove: (item: TimelineItem, decision: "once" | "allow" | "deny") => void }) {
   const [expanded, setExpanded] = useState(false);
-  let imageSrc = "";
-  try { const parsed = JSON.parse(item.result ?? ""); if (typeof parsed.dataUrl === "string") imageSrc = parsed.dataUrl; } catch { /* Plain text tool output. */ }
+  const approval = item.approvalRequest;
   return <article className="rounded-xl border border-slate-700 bg-slate-800/80 p-3 text-xs">
     <div className="flex items-center justify-between gap-2">
-      <span className="font-semibold text-indigo-300">{item.kind === "approval" ? "Approval required" : item.call?.name ?? item.mcpToolName}</span>
-      <span className={item.error ? "text-red-300" : "text-slate-400"}>{item.status || (item.pending ? "Waiting" : item.durationMs != null ? item.durationMs + " ms" : "Tool call")}</span>
+      <span className="min-w-0 break-all font-semibold text-indigo-300">{item.call?.name ?? (approval ? approval.serverId + ":" + approval.toolName : "Tool call")}</span>
+      <span className={item.status === "error" || item.status === "denied" ? "shrink-0 text-red-300" : "shrink-0 text-slate-400"}>{item.status ?? "running"}</span>
     </div>
-    {item.domain && <p className="mt-1 break-all text-[10px] text-slate-500">{item.domain}</p>}
-    {item.targetUrl && <p className="mt-1 break-all text-[10px] text-slate-400">{item.targetUrl}</p>}
-    {item.call && <details className="mt-2">
+    {approval && <div className="mt-3 space-y-2 rounded-lg border border-amber-700/60 bg-amber-950/20 p-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="font-semibold">Approval required</span>
+        <span className="rounded-full border border-amber-600/60 px-2 py-0.5 text-[10px] uppercase tracking-wide text-amber-200">{approval.risk}</span>
+      </div>
+      <p className="break-all text-[10px] text-slate-400">Server ID: {approval.serverId}{item.serverName ? " · " + item.serverName : ""}</p>
+      <p className="break-all font-medium text-slate-200">{approval.serverId}:{approval.toolName}</p>
+      {approval.targetOrigin && <p className="break-all text-[10px] text-slate-300">Origin: {approval.targetOrigin}</p>}
+      {approval.targetUrl && <p className="break-all text-[10px] text-slate-400">URL: {approval.targetUrl}</p>}
+      <p className="text-amber-100">{approval.reason}</p>
+      <details>
+        <summary className="cursor-pointer text-slate-400">Redacted arguments preview</summary>
+        <pre className="mt-1 max-h-32 overflow-auto whitespace-pre-wrap break-all rounded-lg bg-black/30 p-2 text-[10px]">{approval.argumentsPreview}</pre>
+      </details>
+      {item.pending && <div className="space-y-2">
+        <div className="flex items-center justify-between"><ApprovalCountdown expiresAt={approval.expiresAt} /><span className="text-[10px] text-slate-500">Main-process approval</span></div>
+        <div className="flex flex-wrap gap-2">
+          <button onClick={() => onApprove(item, "once")} className="rounded-lg bg-indigo-500 px-3 py-2">Allow once</button>
+          {approval.allowSession && <button onClick={() => onApprove(item, "allow")} className="rounded-lg border border-emerald-700 px-3 py-2 text-emerald-300">Allow for origin this session</button>}
+          <button onClick={() => onApprove(item, "deny")} className="rounded-lg border border-red-900 px-3 py-2 text-red-300">Cancel / deny</button>
+        </div>
+      </div>}
+    </div>}
+    {!approval && item.domain && <p className="mt-1 break-all text-[10px] text-slate-500">{item.domain}</p>}
+    {!approval && item.call && <details className="mt-2">
       <summary className="cursor-pointer text-slate-400">Arguments</summary>
       <pre className="mt-1 max-h-40 overflow-auto whitespace-pre-wrap break-all rounded-lg bg-black/30 p-2 text-[10px]">{pretty(item.call.arguments)}</pre>
     </details>}
-    {item.kind === "approval" && item.pending && <div className="mt-3 space-y-2">
-      <p className="text-amber-200">{item.text}</p>
-      <div className="flex flex-wrap gap-2">
-        <button onClick={() => onApprove(item, "once")} className="rounded-lg bg-indigo-500 px-3 py-2">Allow once</button>
-        {item.mcpApprovalId && item.allowSession && <button onClick={() => onApprove(item, "allow")} className="rounded-lg border border-emerald-700 px-3 py-2 text-emerald-300">Allow for this origin for session</button>}
-        {!item.mcpApprovalId && <button onClick={() => onApprove(item, "allow")} className="rounded-lg border border-emerald-700 px-3 py-2 text-emerald-300">Allow this exact call this session</button>}
-        <button onClick={() => onApprove(item, "deny")} className="rounded-lg border border-red-900 px-3 py-2 text-red-300">Deny</button>
-      </div>
-    </div>}
     {item.result && <div className="mt-2">
       <button onClick={() => setExpanded(value => !value)} className="text-slate-400">{expanded ? "Hide output" : "Show output"}</button>
-      {expanded && imageSrc && <img src={imageSrc} alt="Browser viewport screenshot" className="mt-2 max-h-64 w-full rounded-lg object-contain" />}
-      {expanded && <pre className="mt-1 max-h-64 overflow-auto whitespace-pre-wrap break-all rounded-lg bg-black/30 p-2 text-[10px]">{imageSrc ? "Viewport screenshot captured." : item.result}</pre>}
+      {expanded && <pre className="mt-1 max-h-64 overflow-auto whitespace-pre-wrap break-all rounded-lg bg-black/30 p-2 text-[10px]">{item.result}</pre>}
     </div>}
     {item.error && <p className="mt-2 break-words text-red-300">{item.error}</p>}
   </article>;
@@ -89,6 +132,8 @@ export default function Assistant() {
   const [running, setRunning] = useState(false);
   const [progress, setProgress] = useState("");
   const [settings, setSettings] = useState(false);
+  const [serverStatuses, setServerStatuses] = useState<McpServerStatus[]>([]);
+  const [toolCatalog, setToolCatalog] = useState<McpToolSummary[]>([]);
   const scrollRef = useRef<HTMLDivElement>(null);
   const assistantId = useRef("");
   useEffect(() => {
@@ -98,15 +143,11 @@ export default function Assistant() {
       } else if (event.type === "status") setProgress(event.message);
       else if (event.type === "tool-start") {
         setProgress("Using " + event.call.name);
-        setItems(current => [...current, { id: event.call.id, kind: "tool", call: event.call, domain: event.domain, status: "Running" }]);
+        setItems(current => [...current, { id: event.call.id, kind: "tool", call: event.call, domain: event.domain, status: "running" }]);
       } else if (event.type === "approval") {
         setItems(current => [...current, { id: event.approvalId, kind: "approval", call: event.call, domain: event.domain, text: event.reason, approvalId: event.approvalId, pending: true }]);
-      } else if (event.type === "mcp-approval") {
-        setItems(current => [...current, { id: event.approvalId, kind: "approval", mcpApprovalId: event.approvalId, mcpToolName: event.toolName, domain: event.targetOrigin ?? "MCP server", targetUrl: event.targetUrl, text: event.reason, allowSession: event.allowSession, pending: true }]);
-      } else if (event.type === "mcp-approval-ended") {
-        setItems(current => current.map(item => item.id === event.approvalId ? { ...item, pending: false, status: event.code === "MCP_APPROVAL_TIMEOUT" ? "Timed out" : "Cancelled", error: event.message } : item));
       } else if (event.type === "tool-result") {
-        setItems(current => current.map(item => item.id === event.callId ? { ...item, status: event.error ? "Failed" : "Completed", result: pretty(event.result), error: event.error, durationMs: event.durationMs } : item));
+        setItems(current => current.map(item => item.id === event.callId ? { ...item, status: event.error ? (String(event.error).includes("MCP_APPROVAL_DENIED") ? "denied" : "error") : "completed", pending: false, result: pretty(event.result), error: event.error ? pretty(event.error) : undefined, durationMs: event.durationMs } : item));
       } else if (event.type === "done") {
         setRunning(false); setProgress("");
       } else if (event.type === "error") {
@@ -115,6 +156,32 @@ export default function Assistant() {
       }
     });
     return unsubscribe;
+  }, []);
+  useEffect(() => {
+    let active = true;
+    const refresh = async () => {
+      try {
+        const [statuses, tools] = await Promise.all([window.browser.mcp.serverStatus(), window.browser.mcp.listTools()]);
+        if (active) { setServerStatuses(statuses); setToolCatalog(tools); }
+      } catch { /* MCP panel reports connection errors separately. */ }
+    };
+    void refresh();
+    const changed = window.browser.mcp.onChanged(() => { void refresh(); });
+    const approvals = window.browser.mcp.onApprovalRequest((request: McpApprovalRequest) => {
+      void window.browser.mcp.serverStatus().then(statuses => {
+        if (!active) return;
+        setServerStatuses(statuses);
+        const serverName = statuses.find(server => server.id === request.serverId)?.name;
+        setItems(current => {
+          const index = current.findIndex(item => item.id === request.callId);
+          if (index < 0) return [...current, { id: request.callId ?? request.approvalId, kind: "tool", status: "pending-approval", approvalRequest: request, pending: true, serverName }];
+          return current.map((item, i) => i === index ? { ...item, status: "pending-approval", approvalRequest: request, pending: true, serverName } : item);
+        });
+      }).catch(() => {
+        setItems(current => [...current, { id: request.callId ?? request.approvalId, kind: "tool", status: "pending-approval", approvalRequest: request, pending: true }]);
+      });
+    });
+    return () => { active = false; changed(); approvals(); };
   }, []);
   useEffect(() => { scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: "smooth" }); }, [items, progress]);
   async function submit(event: FormEvent) {
@@ -127,11 +194,16 @@ export default function Assistant() {
     try { const nextId = await window.browser.agent.send(text, sessionId || undefined); setSessionId(nextId); }
     catch (error) { setItems(current => [...current, { id: crypto.randomUUID(), kind: "notice", error: String(error) }]); setRunning(false); }
   }
-  async function approve(item: TimelineItem, decision: "once" | "allow" | "deny") {
-    if (!item.approvalId && !item.mcpApprovalId) return;
-    setItems(current => current.map(value => value.id === item.id ? { ...value, pending: false, status: decision === "deny" ? "Denied" : decision === "allow" ? "Allowed for this session" : "Approved once" } : value));
-    if (item.mcpApprovalId) await window.browser.mcp.approve(item.mcpApprovalId, decision);
-    else if (item.approvalId) await window.browser.agent.approve(item.approvalId, decision);
+  async function approve(item: TimelineItem, decision: McpApprovalDecision) {
+    if (item.approvalRequest) {
+      setItems(current => current.map(value => value.id === item.id ? { ...value, pending: false, status: decision === "deny" ? "denied" : "running" } : value));
+      try { await window.browser.mcp.resolveApproval(item.approvalRequest.approvalId, decision); }
+      catch (error) { setItems(current => current.map(value => value.id === item.id ? { ...value, status: "error", error: String(error) } : value)); }
+      return;
+    }
+    if (!item.approvalId) return;
+    setItems(current => current.map(value => value.id === item.id ? { ...value, pending: false, status: decision === "deny" ? "denied" : "running" } : value));
+    await window.browser.agent.approve(item.approvalId, decision);
   }
   function newChat() {
     if (running && sessionId) void window.browser.agent.cancel(sessionId);
@@ -144,6 +216,7 @@ export default function Assistant() {
     </header>
     {settings && <div className="mb-3"><Settings close={() => setSettings(false)} /></div>}
     <div ref={scrollRef} className="min-h-0 flex-1 space-y-3 overflow-y-auto pr-1">
+      {toolCatalog.length > 0 && serverStatuses.length > 0 && null}
       {!items.length && <div className="mt-8 rounded-2xl border border-slate-800 bg-slate-800/40 p-4">
         <p className="text-sm font-medium">What should we work on?</p>
         <p className="mt-2 text-xs leading-5 text-slate-400">I can inspect the active page, navigate, interact with elements, and use connected MCP tools. Actions that can change state require your approval.</p>
