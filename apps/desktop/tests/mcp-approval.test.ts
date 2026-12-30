@@ -168,7 +168,7 @@ test("Linux MCP launch requires a broker and creates a loopback-only egress name
   const launch = buildMcpProcessLaunch({
     platform: "linux", command: process.execPath, args: ["server.js"], cwd: process.cwd(), env: { PATH: process.env.PATH ?? "/usr/bin:/bin", API_TOKEN: "test-secret" },
     proxyPath: "/app/mcp-stdio-proxy.js", egressBridgePath: "/app/mcp-egress-bridge.js", egressSocketPath: "/var/tmp/bmcp-test/egress.sock", egressSocketDir: "/var/tmp/bmcp-test",
-    executables: { bwrap: "/usr/bin/bwrap", prlimit: "/usr/bin/prlimit", ip: "/usr/sbin/ip" }
+    executables: { bwrap: "/usr/bin/bwrap", prlimit: "/usr/bin/prlimit", setpriv: "/usr/bin/setpriv", ip: "/usr/sbin/ip" }
   });
   assert.equal(launch.sandboxed, true);
   assert.equal(launch.command, process.execPath);
