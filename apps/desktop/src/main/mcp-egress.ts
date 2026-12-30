@@ -3,7 +3,6 @@ import { lookup } from "node:dns/promises";
 import { connect as netConnect } from "node:net";
 import { chmod, mkdir, unlink } from "node:fs/promises";
 import { dirname } from "node:path";
-import { matchesDomain } from "./mcp-policy";
 
 const PRIVATE_V4 = /^(?:0\.|10\.|127\.|169\.254\.|192\.0\.(?:0|2)\.|192\.0\.88\.99\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.|100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.|198\.(?:18|19)\.|198\.51\.100\.|203\.0\.113\.|22[4-9]\.|23\d\.|24\d\.|25[0-5]\.)/;
 export function isPublicEgressAddress(address: string) {
@@ -14,7 +13,11 @@ export function isPublicEgressAddress(address: string) {
   return value !== "::1" && value !== "::" && !value.startsWith("fc") && !value.startsWith("fd") && !/^fe[89ab]/.test(value) && !value.startsWith("ff") && !value.startsWith("2001:db8:") && !value.startsWith("2002:") && !value.startsWith("64:ff9b:");
 }
 function permitted(host: string, allowlist: string[]) {
-  return allowlist.some(rule => matchesDomain("https://" + host, rule));
+  return allowlist.some(rule => {
+    const value = rule.trim().toLowerCase().replace(/^https?:\\/\\//, "").replace(/\\/$/, "");
+    if (value.startsWith("*.")) return host.endsWith(value.slice(1)) && host !== value.slice(2);
+    return host === value || host === value.split(":")[0];
+  });
 }
 async function resolvePublic(host: string, allowlist: string[]) {
   if (!permitted(host, allowlist)) throw new Error("Egress host is not allowlisted");
