@@ -13,16 +13,19 @@ test("Windows Job Object closes all MCP descendants with its wrapper", { skip: p
   const fixture = fileURLToPath(new URL("./fixtures/mcp-job-descendant.mjs", import.meta.url));
   const wrapper = spawn("powershell.exe", ["-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", helper, process.execPath, resolve(directory), fixture], {
     env: { ...process.env, MCP_JOB_DESCENDANT_PID_FILE: pidFile },
-    stdio: "ignore",
+    stdio: ["ignore", "pipe", "pipe"],
     windowsHide: true
   });
+  let output = "";
+  wrapper.stdout?.on("data", chunk => { output += chunk.toString(); });
+  wrapper.stderr?.on("data", chunk => { output += chunk.toString(); });
   try {
     let descendantPid = 0;
     for (let attempt = 0; attempt < 100; attempt++) {
       try { descendantPid = Number(await readFile(pidFile, "utf8")); break; }
       catch { await new Promise(resolve => setTimeout(resolve, 100)); }
     }
-    assert.ok(descendantPid > 0, "MCP fixture should spawn a descendant");
+    assert.ok(descendantPid > 0, "MCP fixture should spawn a descendant. Wrapper output: " + output);
     const exited = new Promise<void>(resolve => wrapper.once("exit", () => resolve()));
     wrapper.kill();
     await exited;
