@@ -244,7 +244,7 @@ export default function Assistant() {
     {progress && <p className="py-2 text-[10px] text-indigo-300">{progress}</p>}
     <form onSubmit={submit} className="mt-2 flex items-end gap-2 rounded-xl border border-slate-700 bg-slate-800 p-2">
       <textarea value={input} onChange={event => setInput(event.target.value)} onKeyDown={event => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); void submit(event as unknown as FormEvent); } }} placeholder="Ask about this page or your MCP tools…" rows={2} className="max-h-28 min-h-12 flex-1 resize-y bg-transparent p-2 text-xs outline-none placeholder:text-slate-500" />
-      {running ? <button type="button" onClick={() => sessionId && void window.browser.agent.cancel(sessionId)} className="rounded-lg bg-red-900/70 px-3 py-2 text-xs">Stop</button> : <button disabled={!input.trim()} className="rounded-lg bg-indigo-500 px-3 py-2 text-xs disabled:opacity-40">Send</button>}
+      {running ? <button type="button" onClick={() => sessionId && void window.browser.agent.cancel(sessionId)} className="rounded-lg bg-red-900/70 px-3 py-2 text-xs" title="Cancel the agent run and its active MCP tool call">Stop run</button> : <button disabled={!input.trim()} className="rounded-lg bg-indigo-500 px-3 py-2 text-xs disabled:opacity-40">Send</button>}
     </form>
     <details className="mt-3 shrink-0 rounded-xl border border-slate-800 bg-slate-800/40 p-2">
       <summary className="cursor-pointer text-xs font-medium text-slate-300">MCP servers and tools</summary>
