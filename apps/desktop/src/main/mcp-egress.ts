@@ -1,0 +1,99 @@
+import { createServer, type Server, type Socket } from "node:net";
+import { lookup } from "node:dns/promises";
+import { connect as tlsConnect } from "node:tls";
+import { connect as netConnect } from "node:net";
+import { unlink } from "node:fs/promises";
+import { matchesDomain } from "./mcp-policy";
+
+const PRIVATE_V4 = /^(?:0\.|10\.|127\.|169\.254\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.|100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.|198\.(?:18|19)\.)/;
+function isPublicAddress(address: string) {
+  if (address.includes(":")) {
+    const value = address.toLowerCase().split("%")[0];
+    return value !== "::1" && value !== "::" && !value.startsWith("fc") && !value.startsWith("fd") && !/^fe[89ab]/.test(value) && !value.startsWith("::ffff:127.") && !value.startsWith("::ffff:10.") && !value.startsWith("::ffff:192.168.");
+  }
+  return !PRIVATE_V4.test(address) && address !== "255.255.255.255";
+}
+function permitted(host: string, allowlist: string[]) {
+  return allowlist.some(rule => matchesDomain("https://" + host, rule));
+}
+async function resolvePublic(host: string, allowlist: string[]) {
+  if (!permitted(host, allowlist)) throw new Error("Egress host is not allowlisted");
+  const addresses = await lookup(host, { all: true, verbatim: true });
+  if (!addresses.length || addresses.some(item => !isPublicAddress(item.address))) throw new Error("Egress DNS resolved to a private or reserved address");
+  return addresses[0];
+}
+function parseAuthority(value: string) {
+  const url = new URL("https://" + value);
+  if (url.username || url.password || url.pathname !== "/" || url.search || url.hash) throw new Error("Invalid proxy authority");
+  return { host: url.hostname.replace(/^\[|\]$/g, ""), port: Number(url.port || 443) };
+}
+function reject(socket: Socket, status: number, message: string) {
+  socket.end("HTTP/1.1 " + status + " " + message + "\r\nConnection: close\r\nContent-Length: 0\r\n\r\n");
+}
+async function handle(socket: Socket, allowlist: string[]) {
+  socket.setTimeout(15000, () => socket.destroy());
+  let buffer = Buffer.alloc(0);
+  const onData = (chunk: Buffer) => { buffer = Buffer.concat([buffer, chunk]); };
+  try {
+    const first = await new Promise<void>((resolve, rejectPromise) => {
+      const done = () => {
+        if (buffer.length > 32768) { cleanup(); rejectPromise(new Error("Proxy header too large")); }
+        else if (buffer.includes("\r\n\r\n")) { cleanup(); resolve(); }
+      };
+      const cleanup = () => { socket.off("data", onData); socket.off("data", done); socket.off("error", rejectPromise); };
+      socket.on("data", onData); socket.on("data", done); socket.once("error", rejectPromise);
+      done();
+    });
+    void first;
+    const boundary = buffer.indexOf("\r\n\r\n") + 4;
+    const header = buffer.subarray(0, boundary).toString("latin1");
+    const rest = buffer.subarray(boundary);
+    const lines = header.split("\r\n");
+    const match = /^(CONNECT) ([^ ]+) HTTP\/1\.[01]$/i.exec(lines[0]) ?? /^([A-Z]+) (https?:\/\/[^ ]+) HTTP\/1\.[01]$/i.exec(lines[0]);
+    if (!match) return reject(socket, 400, "Bad Request");
+    const isConnect = match[1].toUpperCase() === "CONNECT";
+    const target = isConnect ? parseAuthority(match[2]) : (() => {
+      const url = new URL(match[2]);
+      if (url.protocol !== "http:" || url.username || url.password) throw new Error("Only absolute HTTP proxy requests are accepted");
+      return { host: url.hostname, port: Number(url.port || 80), path: url.pathname + url.search };
+    })();
+    const resolved = await resolvePublic(target.host, allowlist);
+    const upstream = netConnect({ host: resolved.address, port: target.port });
+    await new Promise<void>((resolve, rejectPromise) => { upstream.once("connect", resolve); upstream.once("error", rejectPromise); });
+    if (isConnect) {
+      socket.write("HTTP/1.1 200 Connection Established\r\n\r\n");
+      if (rest.length) upstream.write(rest);
+      socket.pipe(upstream); upstream.pipe(socket);
+    } else {
+      const requestLines = lines.slice(1).filter(Boolean).filter(line => !/^proxy-authorization:/i.test(line));
+      const hostHeader = "Host: " + target.host + (target.port === 80 ? "" : ":" + target.port);
+      const output = [match[1] + " " + target.path + " HTTP/1.1", hostHeader, ...requestLines, "", ""].join("\r\n");
+      upstream.write(output);
+      if (rest.length) upstream.write(rest);
+      socket.pipe(upstream); upstream.pipe(socket);
+    }
+    socket.once("close", () => upstream.destroy());
+    upstream.once("close", () => socket.destroy());
+  } catch (error) {
+    if (!socket.destroyed) reject(socket, 403, error instanceof Error ? error.message : "Forbidden");
+  }
+}
+export class McpEgressBroker {
+  private server?: Server;
+  constructor(readonly socketPath: string, private readonly allowlist: string[]) {}
+  async start() {
+    if (!this.allowlist.length) throw new Error("Linux stdio MCP egress requires BROWSER_MCP_EGRESS_ALLOWLIST with explicit hostnames.");
+    this.server = createServer(socket => { void handle(socket, this.allowlist); });
+    await new Promise<void>((resolve, rejectPromise) => {
+      this.server!.once("error", rejectPromise);
+      this.server!.listen(this.socketPath, () => { this.server!.off("error", rejectPromise); resolve(); });
+    });
+    return this.socketPath;
+  }
+  async close() {
+    const server = this.server;
+    this.server = undefined;
+    if (server) await new Promise<void>(resolve => server.close(() => resolve()));
+    await unlink(this.socketPath).catch(() => undefined);
+  }
+}
