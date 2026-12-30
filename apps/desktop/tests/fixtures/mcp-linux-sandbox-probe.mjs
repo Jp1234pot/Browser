@@ -15,9 +15,9 @@ async function probe() {
     const socket = net.connect(Number(proxy.port), "127.0.0.1");
     let output = "";
     socket.setTimeout(3000);
-    socket.once("connect", () => socket.write("CONNECT blocked.example:443 HTTP/1.1\\r\\nHost: blocked.example\\r\\n\\r\\n"));
+    socket.once("connect", () => socket.write("CONNECT blocked.example:443 HTTP/1.1\r\nHost: blocked.example\r\n\r\n"));
     socket.on("data", chunk => { output += chunk.toString(); });
-    socket.once("end", () => resolve(output.split("\\r\\n")[0]));
+    socket.once("end", () => resolve(output.split("\r\n")[0]));
     socket.once("error", () => resolve("proxy-error"));
     socket.once("timeout", () => { socket.destroy(); resolve("proxy-timeout"); });
   });
@@ -44,8 +44,8 @@ for await (const line of input) {
   } else if (message.method === "tools/call") {
     result = { content: [{ type: "text", text: JSON.stringify(await probe()) }] };
   } else {
-    process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: message.id, error: { code: -32601, message: "Method not found" } }) + "\\n");
+    process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: message.id, error: { code: -32601, message: "Method not found" } }) + "\n");
     continue;
   }
-  process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: message.id, result }) + "\\n");
+  process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: message.id, result }) + "\n");
 }
