@@ -196,7 +196,7 @@ function pageEnvelope(provenance: PageProvenance, content: unknown, signalInput:
 }
 function untrustedToolData(binding: ToolBinding, value: unknown) {
   const envelopes: ReturnType<typeof createPagePayloadEnvelope>[] = [];
-  const fallback = { origin: binding.domain, frameUrl: binding.domain, frameDepth: 0, isCrossOrigin: false };
+  const fallback = { origin: binding.domain, frameUrl: getActiveBrowserPageUrl(binding.targetTabId) ?? binding.domain, frameDepth: 0, isCrossOrigin: false };
   if (!binding.serverId && binding.name === "browser_read_page" && value && typeof value === "object" && "observations" in value && Array.isArray(value.observations)) {
     for (const observation of value.observations.slice(0, 8) as Array<Record<string, unknown>>) {
       const meta = { origin: String(observation.origin || fallback.origin), frameUrl: String(observation.frameUrl || observation.origin || fallback.frameUrl), frameDepth: Number(observation.frameDepth) || 0, isCrossOrigin: observation.isCrossOrigin === true };
