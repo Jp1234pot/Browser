@@ -207,6 +207,15 @@ export default function Assistant() {
     setItems(current => current.map(value => value.id === item.id ? { ...value, pending: false, status: decision === "deny" ? "denied" : "running" } : value));
     await window.browser.agent.approve(item.approvalId, decision);
   }
+  function manualToolResult(requestId: string, result: unknown, error?: string) {
+    setItems(current => current.map(item => item.id === requestId ? {
+      ...item,
+      status: error ? (error.includes("MCP_APPROVAL_DENIED") ? "denied" : "error") : "completed",
+      pending: false,
+      result: error ? undefined : pretty(result),
+      error: error ? pretty(error) : undefined
+    } : item));
+  }
   function newChat() {
     if (running && sessionId) void window.browser.agent.cancel(sessionId);
     setSessionId(""); setItems([]); setProgress(""); setRunning(false);
@@ -237,7 +246,7 @@ export default function Assistant() {
     </form>
     <details className="mt-3 shrink-0 rounded-xl border border-slate-800 bg-slate-800/40 p-2">
       <summary className="cursor-pointer text-xs font-medium text-slate-300">MCP servers and tools</summary>
-      <div className="mt-3 max-h-72 overflow-y-auto"><McpManager /></div>
+      <div className="mt-3 max-h-72 overflow-y-auto"><McpManager onToolResult={manualToolResult} /></div>
     </details>
   </aside>;
 }
