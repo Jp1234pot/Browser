@@ -193,7 +193,7 @@ async function snapshot(page: Page, args: Record<string, unknown>) {
         }
         const signals = { hiddenDomText: hiddenDomText.slice(0,100), offscreenText: offscreenText.slice(0,100), ariaText, altText, webmcpText };
         return { title: document.title, url: location.href, documentGeneration: state.generation, interactive: items, landmarks: tree, text: (document.body?.innerText || "").slice(0,12000), webmcp: webmcpNodes, signals };
-      })()`) as { interactive: unknown[]; [key: string]: unknown };
+      })()`) as { tag: string; type: string; role: string; label: string; text: string; isSubmit: boolean; isFileInput: boolean; formAction: string }; as { interactive: unknown[]; [key: string]: unknown };
       if (frame.url !== frameUrl) throw new Error("Frame navigated while snapshot was being collected.");
       remainingNodes -= result.interactive.length;
       output.push({ frameIndex, ...provenance(frameUrl, main.url, depth), ...result });
@@ -243,7 +243,7 @@ async function waitFor(page: Page, args: Record<string, unknown>, signal: AbortS
 export async function inspectNativeBrowserAction(args: Record<string, unknown>, tabId?: string): Promise<{ tag: string; type: string; role: string; label: string; text: string; isSubmit: boolean; isFileInput: boolean; formAction: string }> {
   const page = pageFor(tabId);
   const resolved = await resolveElement(page, args);
-  return resolved.frame.executeJavaScript<{ tag: string; type: string; role: string; label: string; text: string; isSubmit: boolean; isFileInput: boolean; formAction: string }>(`(() => {
+  return await resolved.frame.executeJavaScript(`(() => {
     const { el }=${resolveScript(args)};
     const label=String(el.getAttribute("aria-label") || el.getAttribute("title") || el.innerText || el.value || "").slice(0,500);
     const type=String(el.getAttribute("type") || "");
@@ -251,7 +251,7 @@ export async function inspectNativeBrowserAction(args: Record<string, unknown>, 
     const role=String(el.getAttribute("role") || "");
     const submit=el.matches("button[type=submit],input[type=submit]") || (tag==="button" && (!el.getAttribute("type") || type==="submit"));
     return { tag, type, role, label, text:String(el.innerText || "").slice(0,500), isSubmit:Boolean(submit), isFileInput:tag==="input" && type==="file", formAction:String(el.closest("form")?.getAttribute("action") || "").slice(0,500) };
-  })()`);
+  })()`) as { tag: string; type: string; role: string; label: string; text: string; isSubmit: boolean; isFileInput: boolean; formAction: string };
 }
 
 export async function callNativeBrowserTool(name: string, args: Record<string, unknown>, signal: AbortSignal, tabId?: string): Promise<unknown> {

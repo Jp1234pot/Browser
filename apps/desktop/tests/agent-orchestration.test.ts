@@ -30,6 +30,8 @@ test("irreversible form, payment, upload and delete actions are checkpointed", (
   assert.equal(irreversibleCheckpoint("browser_click", { selector: "#submit-form" }), "form-submit");
   assert.equal(irreversibleCheckpoint("browser_fill", { selector: "input[type=file]", filename: "report.pdf" }), "file-upload");
   assert.equal(irreversibleCheckpoint("browser_click", { name: "Delete permanently" }), "delete");
+  assert.equal(irreversibleCheckpoint("browser_click", {}, "submit button"), "form-submit");
+  assert.equal(irreversibleCheckpoint("browser_click", {}, "Pay now"), "checkout-payment");
   assert.equal(irreversibleCheckpoint("browser_snapshot", {}), null);
 });
 

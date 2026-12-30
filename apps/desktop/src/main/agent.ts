@@ -604,7 +604,11 @@ async function runSessionWithCassette(sessionId: string, userMessage: string, ru
 
 export function registerAgentIpc(assertTrusted: (event: Electron.IpcMainInvokeEvent) => void, getSurfaces: () => Electron.WebContents[]) {
   surfaces = getSurfaces;
-  void getTaskStore().recoverInterrupted().catch(error => console.error("Could not recover agent task state:", safeError(error)));
+  void getTaskStore().recoverInterrupted().then(async () => {
+    for (const task of await getTaskStore().list(100)) if (["interrupted", "failed", "cancelled", "turn-limit"].includes(task.status)) {
+      for (const fingerprint of task.actionFingerprints) actionClaims.set(fingerprint, Date.now());
+    }
+  }).catch(error => console.error("Could not recover agent task state:", safeError(error)));
   ipcMain.handle("agent:list-tasks", async event => {
     assertTrusted(event);
     return getTaskStore().list(100);
