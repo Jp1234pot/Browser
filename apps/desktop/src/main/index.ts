@@ -105,6 +105,17 @@ function safeWebContents(view: WebContentsView, allowPopups = true, agent = fals
   });
 }
 
+function agentRootTabId(tabId?: TabId): TabId | undefined {
+  let current = tabId;
+  const visited = new Set<TabId>();
+  while (current && !visited.has(current)) {
+    visited.add(current);
+    const parent = agentReturnTabs.get(current);
+    if (!parent || !tabs.get(parent)?.state.agent) return current;
+    current = parent;
+  }
+  return current;
+}
 function closeAgentTabTree(tabId: TabId): TabId | null {
   const tab = tabs.get(tabId);
   if (!tab?.state.agent) return activeTabId;
@@ -144,6 +155,7 @@ async function createTab(options: CreateTabOptions = {}, restored?: { id: string
     active: false,
     ...(agent ? { agent: true } : {})
   };
+  if (agent) agentReturnTabs.set(id, activeTabId);
   tabs.set(id, { state, view, session: ses });
   window.contentView.addChildView(view);
   safeWebContents(view, true, agent);
@@ -366,7 +378,10 @@ async function createWindow(): Promise<void> {
       if (activeTabId) tabs.get(activeTabId)?.view.webContents.focus();
       publishTabs();
     },
-    listAgentPages: () => snapshot().filter(tab => tab.agent),
+    listAgentPages: (tabId?: string) => {
+      const root = agentRootTabId(tabId);
+      return snapshot().filter(tab => tab.agent && agentRootTabId(tab.id) === root);
+    },
     activateAgentPage: (tabId: string) => {
       const tab = tabs.get(tabId);
       if (!tab?.state.agent) throw new Error("Unknown Agent tab.");

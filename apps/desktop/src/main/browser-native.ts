@@ -6,7 +6,7 @@ type Host = {
   getActivePage: (tabId?: string) => Page | undefined;
   createAgentPage?: (url: string) => Promise<string>;
   closeAgentPage?: (tabId: string) => Promise<void>;
-  listAgentPages?: () => BrowserTab[];
+  listAgentPages?: (rootTabId?: string) => BrowserTab[];
   activateAgentPage?: (tabId: string) => void;
 };
 let host: Host = { getActivePage: () => undefined };
@@ -216,25 +216,30 @@ export async function callNativeBrowserTool(name: string, args: Record<string, u
   if (signal.aborted) throw new Error("Tool call cancelled");
   if (name === "browser_tabs") {
     const action = String(args.action || "");
-    if (action === "list") return { tabs: host.listAgentPages?.() ?? [], activeTabId: selectedTabId ?? tabId ?? null };
+    const currentTabId = getNativeBrowserTabId(tabId);
+    const agentTabs = (rootId = currentTabId) => host.listAgentPages?.(rootId) ?? [];
+    if (action === "list") return { tabs: agentTabs(), activeTabId: currentTabId ?? null };
     if (action === "create") {
       if (!host.createAgentPage) throw new Error("Agent tab creation is unavailable.");
       const url = String(args.url || "about:blank");
       if (url !== "about:blank" && !url.startsWith("https://") && !url.startsWith("http://")) throw new Error("Only HTTP and HTTPS tabs are allowed.");
       const created = await host.createAgentPage(url);
       selectedTabId = created; host.activateAgentPage?.(created);
-      return { created: true, tabId: created, tabs: host.listAgentPages?.() ?? [] };
+      return { created: true, tabId: created, tabs: agentTabs(created) };
     }
     if (action === "switch") {
-      const id = resolveTabTarget((host.listAgentPages?.() ?? []).map(tab => tab.id), String(args.tabId || ""));
+      const id = resolveTabTarget(agentTabs().map(tab => tab.id), String(args.tabId || ""));
       selectedTabId = id; host.activateAgentPage?.(id);
       return { switched: true, tabId: id };
     }
     if (action === "close") {
-      const id = resolveTabTarget((host.listAgentPages?.() ?? []).map(tab => tab.id), String(args.tabId || ""), selectedTabId ?? tabId);
+      const group = agentTabs();
+      const id = resolveTabTarget(group.map(tab => tab.id), String(args.tabId || ""), currentTabId);
+      if (group[0]?.id === id) throw new Error("The primary Agent tab stays open until the run ends.");
+      const nextTabId = group.find(tab => tab.id !== id)?.id;
       await host.closeAgentPage?.(id);
-      if (selectedTabId === id) selectedTabId = host.listAgentPages?.()[0]?.id;
-      return { closed: true, tabId: id, activeTabId: selectedTabId ?? null };
+      if (selectedTabId === id) selectedTabId = nextTabId;
+      return { closed: true, tabId: id, activeTabId: selectedTabId ?? currentTabId, tabs: agentTabs(nextTabId ?? currentTabId) };
     }
     throw new Error("Unknown browser_tabs action.");
   }
