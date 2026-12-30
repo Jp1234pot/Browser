@@ -89,11 +89,10 @@ export function getOpenTabs(): { tabs: StoredTab[]; activeId: string | null } {
 export function recordVisit(url: string, title: string) {
   if (!/^https?:\/\//i.test(url) || url.length > 8192) return;
   const now = Date.now();
-  transaction(() => database().run(
-    "INSERT INTO history(url,title,visit_count,last_visited) VALUES(?,?,1,?) ON CONFLICT(url) DO UPDATE SET title=excluded.title,visit_count=history.visit_count+1,last_visited=excluded.last_visited",
-    [url, title.slice(0, 500) || url, now]
-  ));
-  transaction(() => database().run("DELETE FROM history WHERE url NOT IN (SELECT url FROM history ORDER BY last_visited DESC LIMIT 10000)"));
+  transaction(() => {
+    database().run("INSERT INTO history(url,title,visit_count,last_visited) VALUES(?,?,1,?) ON CONFLICT(url) DO UPDATE SET title=excluded.title,visit_count=history.visit_count+1,last_visited=excluded.last_visited", [url, title.slice(0, 500) || url, now]);
+    database().run("DELETE FROM history WHERE url NOT IN (SELECT url FROM history ORDER BY last_visited DESC LIMIT 10000)");
+  });
 }
 export function listHistory(query = "", limit = 100): HistoryEntry[] {
   const term = "%" + query.replace(/[\\%_]/g, "\\$&") + "%";
