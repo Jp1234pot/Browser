@@ -1,0 +1,43 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { spawn, execFileSync } from "node:child_process";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { join, resolve } from "node:path";
+import { tmpdir } from "node:os";
+import { fileURLToPath } from "node:url";
+
+test("Windows Job Object closes all MCP descendants with its wrapper", { skip: process.platform !== "win32", timeout: 20000 }, async () => {
+  const directory = await mkdtemp(join(tmpdir(), "browser-mcp-job-"));
+  const pidFile = join(directory, "descendant.pid");
+  const helper = fileURLToPath(new URL("../src/main/mcp-windows-job.ps1", import.meta.url));
+  const fixture = fileURLToPath(new URL("./fixtures/mcp-job-descendant.mjs", import.meta.url));
+  const wrapper = spawn("powershell.exe", ["-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", helper, process.execPath, resolve(directory), fixture], {
+    env: { ...process.env, MCP_JOB_DESCENDANT_PID_FILE: pidFile },
+    stdio: "ignore",
+    windowsHide: true
+  });
+  try {
+    let descendantPid = 0;
+    for (let attempt = 0; attempt < 100; attempt++) {
+      try { descendantPid = Number(await readFile(pidFile, "utf8")); break; }
+      catch { await new Promise(resolve => setTimeout(resolve, 100)); }
+    }
+    assert.ok(descendantPid > 0, "MCP fixture should spawn a descendant");
+    wrapper.kill();
+    await new Promise<void>(resolve => wrapper.once("exit", () => resolve()));
+    let alive = true;
+    for (let attempt = 0; attempt < 50; attempt++) {
+      try {
+        execFileSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", "if (Get-Process -Id " + descendantPid + " -ErrorAction SilentlyContinue) { exit 1 }"], { stdio: "ignore", windowsHide: true });
+        alive = false;
+        break;
+      } catch {
+        await new Promise(resolve => setTimeout(resolve, 100));
+      }
+    }
+    assert.equal(alive, false, "Job Object closure should terminate the MCP descendant");
+  } finally {
+    try { wrapper.kill(); } catch {}
+    await rm(directory, { recursive: true, force: true });
+  }
+});
