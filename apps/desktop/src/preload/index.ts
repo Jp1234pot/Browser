@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from "electron";
-import { AgentAPI, AgentEvent, BrowserAPI, BrowserTab, CreateTabOptions, IPC, McpServerState, McpToolCallResult, TabId } from "@browser/shared";
+import { AddressSuggestion, AgentAPI, AgentEvent, Bookmark, BrowserAPI, BrowserTab, ClosedTab, CreateTabOptions, HistoryEntry, IPC, McpServerState, McpToolCallResult, TabId } from "@browser/shared";
 const agent: AgentAPI = {
   send: (message, sessionId) => ipcRenderer.invoke(IPC.agentSend, message, sessionId) as Promise<string>,
   cancel: sessionId => ipcRenderer.invoke(IPC.agentCancel, sessionId),
@@ -22,13 +22,25 @@ const api: BrowserAPI = {
     navigate: (id: TabId, input: string) => ipcRenderer.invoke(IPC.tabsNavigate, id, input),
     back: (id: TabId) => ipcRenderer.invoke(IPC.tabsBack, id),
     forward: (id: TabId) => ipcRenderer.invoke(IPC.tabsForward, id),
-    reload: (id: TabId) => ipcRenderer.invoke(IPC.tabsReload, id)
+    reload: (id: TabId) => ipcRenderer.invoke(IPC.tabsReload, id),
+    listClosed: () => ipcRenderer.invoke(IPC.tabsClosedList) as Promise<ClosedTab[]>,
+    reopenClosed: () => ipcRenderer.invoke(IPC.tabsReopenClosed) as Promise<BrowserTab | null>
+  },
+  history: {
+    list: (query?: string, limit?: number) => ipcRenderer.invoke(IPC.historyList, query, limit) as Promise<HistoryEntry[]>,
+    autocomplete: (query: string, limit?: number) => ipcRenderer.invoke(IPC.historyAutocomplete, query, limit) as Promise<AddressSuggestion[]>
+  },
+  bookmarks: {
+    list: () => ipcRenderer.invoke(IPC.bookmarksList) as Promise<Bookmark[]>,
+    add: (url: string, title: string) => ipcRenderer.invoke(IPC.bookmarksAdd, url, title) as Promise<Bookmark>,
+    remove: (id: string) => ipcRenderer.invoke(IPC.bookmarksRemove, id)
   },
   mcp: {
     list: () => ipcRenderer.invoke(IPC.mcpList) as Promise<McpServerState[]>,
     add: config => ipcRenderer.invoke(IPC.mcpAdd, config) as Promise<McpServerState[]>,
     remove: id => ipcRenderer.invoke(IPC.mcpRemove, id) as Promise<McpServerState[]>,
     setEnabled: (id, enabled) => ipcRenderer.invoke(IPC.mcpSetEnabled, id, enabled) as Promise<McpServerState[]>,
+    setToolEnabled: (id, name, enabled) => ipcRenderer.invoke(IPC.mcpSetToolEnabled, id, name, enabled) as Promise<McpServerState[]>,
     reconnect: id => ipcRenderer.invoke(IPC.mcpReconnect, id) as Promise<McpServerState[]>,
     callTool: (id, name, args, requestId) => ipcRenderer.invoke(IPC.mcpCallTool, id, name, args, requestId) as Promise<McpToolCallResult>,
     cancelToolCall: requestId => ipcRenderer.invoke(IPC.mcpCancelTool, requestId),
