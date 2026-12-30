@@ -160,7 +160,7 @@ async function handle(socket: Socket, allowlist: string[]) {
     } else {
       const requestLines = lines.slice(1).filter(Boolean).filter(line => !/^(?:proxy-authorization|proxy-connection|host|connection|keep-alive):/i.test(line));
       const hostHeader = "Host: " + target.host + (target.port === 80 ? "" : ":" + target.port);
-      const output = [match[1] + " " + (target.path ?? "/") + " HTTP/1.1", hostHeader, ...requestLines, "", ""].join("\r\n");
+      const output = [match[1] + " " + (target.path ?? "/") + " HTTP/1.1", hostHeader, ...requestLines, "Connection: close", "", ""].join("\r\n");
       remote.write(output);
       if (rest.length) remote.write(rest);
       socket.pipe(remote); remote.pipe(socket);
