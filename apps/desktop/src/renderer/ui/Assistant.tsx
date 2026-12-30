@@ -17,7 +17,7 @@ function safeRendererValue(value: unknown, key = "", depth = 0): unknown {
   if (depth >= 4) return "[nested value omitted]";
   if (Array.isArray(value)) return value.slice(0, 16).map(item => safeRendererValue(item, key, depth + 1)).concat(value.length > 16 ? ["…[items omitted]"] : []);
   if (typeof value === "object") {
-    const entries = Object.entries(value as Record<string, unknown>).slice(0, 32).map(([childKey, child]) =>
+    const entries: [string, unknown][] = Object.entries(value as Record<string, unknown>).slice(0, 32).map(([childKey, child]): [string, unknown] =>
       [childKey, childKey === "dataUrl" ? "[image omitted]" : safeRendererValue(child, childKey, depth + 1)]);
     if (Object.keys(value as object).length > 32) entries.push(["…", "[fields omitted]"]);
     return Object.fromEntries(entries);
