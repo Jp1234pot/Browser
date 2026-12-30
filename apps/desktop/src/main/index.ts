@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { BrowserTab, CreateTabOptions, IPC, TabId } from "@browser/shared";
 import { initializeMcpHost, registerMcpIpc, shutdownMcpHost } from "./mcp-host";
 import { registerAgentIpc, shutdownAgent } from "./agent";
+import { registerChatGPTMcpIpc, setChatGPTMcpHost, shutdownChatGPTMcp, stopChatGPTMcp } from "./chatgpt-mcp";
 import { setBrowserToolHost } from "./browser-tools";
 import { setNativeBrowserHost } from "./browser-native";
 import { browserSessionPartition } from "./browser-session";
@@ -301,6 +302,7 @@ function registerIpc(): void {
   });
   registerMcpIpc(assertTrustedShell, () => [chrome.webContents, sidebar.webContents]);
   registerAgentIpc(assertTrustedShell, () => [sidebar.webContents]);
+  registerChatGPTMcpIpc(assertTrustedShell);
 }
 
 async function createWindow(): Promise<void> {
@@ -393,6 +395,7 @@ async function createWindow(): Promise<void> {
   window.on("resize", layout);
   window.on("move", layout);
   window.on("closed", () => {
+    void stopChatGPTMcp();
     trustedShellIds.clear();
     for (const { view } of tabs.values()) view.webContents.close();
     tabs.clear();
@@ -407,6 +410,13 @@ app.whenReady().then(async () => {
   await initializeStore();
   registerIpc();
   await createWindow();
+  setChatGPTMcpHost({
+    getAgentTabs: rootTabId => {
+      const root = rootTabId ? agentRootTabId(rootTabId) : [...tabs.values()].find(item => item.state.agent)?.state.id;
+      return root ? snapshot().filter(tab => tab.agent && agentRootTabId(tab.id) === root) : [];
+    },
+    getSurfaces: () => sidebar && !sidebar.webContents.isDestroyed() ? [sidebar.webContents] : []
+  });
   screen.on("display-metrics-changed", layout);
   await initializeMcpHost();
   app.on("activate", () => {
@@ -420,7 +430,7 @@ app.on("before-quit", event => {
   event.preventDefault();
   shuttingDown = true;
   shutdownAgent();
-  void shutdownMcpHost().finally(() => { shutdownStore(); app.quit(); });
+  void Promise.all([shutdownMcpHost(), shutdownChatGPTMcp()]).finally(() => { shutdownStore(); app.quit(); });
 });
 
 app.on("window-all-closed", () => {

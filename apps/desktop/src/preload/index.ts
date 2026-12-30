@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from "electron";
-import { AddressSuggestion, AgentAPI, AgentEvent, AgentTaskInfo, Bookmark, BrowserAPI, BrowserTab, ClosedTab, CreateTabOptions, HistoryEntry, IPC, McpApprovalDecision, McpApprovalRequest, McpServerState, McpServerStatus, McpToolCallResult, McpToolSummary, TabId } from "@browser/shared";
+import { AddressSuggestion, AgentAPI, AgentEvent, AgentTaskInfo, Bookmark, BrowserAPI, BrowserTab, ChatGPTApprovalDecision, ChatGPTMcpStatus, ClosedTab, CreateTabOptions, HistoryEntry, IPC, McpApprovalDecision, McpApprovalRequest, McpServerState, McpServerStatus, McpToolCallResult, McpToolSummary, TabId } from "@browser/shared";
 const agent: AgentAPI = {
   send: (message, sessionId) => ipcRenderer.invoke(IPC.agentSend, message, sessionId) as Promise<string>,
   cancel: sessionId => ipcRenderer.invoke(IPC.agentCancel, sessionId),
@@ -20,6 +20,12 @@ const agent: AgentAPI = {
 const api: BrowserAPI = {
   chrome: { setExpanded: expanded => ipcRenderer.invoke(IPC.chromeSetExpanded, expanded) },
   agent,
+  chatgpt: {
+    status: () => ipcRenderer.invoke(IPC.chatgptStatus) as Promise<ChatGPTMcpStatus>,
+    start: () => ipcRenderer.invoke(IPC.chatgptStart) as Promise<ChatGPTMcpStatus>,
+    stop: () => ipcRenderer.invoke(IPC.chatgptStop) as Promise<ChatGPTMcpStatus>,
+    resolveApproval: (id: string, decision: ChatGPTApprovalDecision) => ipcRenderer.invoke(IPC.chatgptApprovalResolve, id, decision)
+  },
   tabs: {
     list: () => ipcRenderer.invoke(IPC.tabsList) as Promise<BrowserTab[]>,
     create: (options?: CreateTabOptions) => ipcRenderer.invoke(IPC.tabsCreate, options) as Promise<BrowserTab>,

@@ -179,7 +179,7 @@ export default function Assistant() {
         setProgress("Using " + event.call.name);
         setItems(current => [...current, { id: event.call.id, kind: "tool", call: safeRendererValue(event.call) as AgentToolCall, domain: event.domain, status: "running" }]);
       } else if (event.type === "approval") {
-        setItems(current => [...current, { id: event.approvalId, kind: "approval", call: event.call, domain: event.domain, text: event.reason, approvalId: event.approvalId, pending: true }]);
+        setItems(current => [...current, { id: event.approvalId, kind: "approval", call: event.call, domain: event.domain, text: event.reason, approvalId: event.approvalId, approvalRequest: event.request, pending: true }]);
       } else if (event.type === "human-question") {
         setItems(current => {
           const index = current.findIndex(item => item.id === event.callId);
@@ -244,7 +244,10 @@ export default function Assistant() {
   async function approve(item: TimelineItem, decision: McpApprovalDecision) {
     if (item.approvalRequest) {
       setItems(current => current.map(value => value.id === item.id ? { ...value, pending: false, status: decision === "deny" ? "denied" : "running" } : value));
-      try { await window.browser.mcp.resolveApproval(item.approvalRequest.approvalId, decision); }
+      try {
+        if (item.approvalRequest.serverId === "chatgpt") await window.browser.chatgpt.resolveApproval(item.approvalRequest.approvalId, decision === "deny" ? "deny" : "allow");
+        else await window.browser.mcp.resolveApproval(item.approvalRequest.approvalId, decision);
+      }
       catch (error) { setItems(current => current.map(value => value.id === item.id ? { ...value, status: "error", error: String(error) } : value)); }
       return;
     }
