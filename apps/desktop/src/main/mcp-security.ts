@@ -24,7 +24,7 @@ function jsonEqual(left: unknown, right: unknown) {
 }
 
 function safeSchemaPattern(pattern: string) {
-  if (pattern.length > 256 || /\\[1-9]|\\k<|\(\?/.test(pattern)) return false;
+  if (pattern.length > 256 || /\\[1-9]|\\k<|\(\?/.test(pattern) || pattern.includes("(") && /[+*{]/.test(pattern)) return false;
   if (/\([^()]*[+*{][^()]*\)[+*{]/.test(pattern) || /\([^()]*\|[^()]*\)[+*{]/.test(pattern)) return false;
   return true;
 }
@@ -82,7 +82,7 @@ function validateValue(value: unknown, schema: Record<string, unknown>, path: st
     if (schema.uniqueItems === true) {
       const seen = new Set<string>();
       for (const item of value) {
-        const serialized = JSON.stringify(item);
+        const serialized = JSON.stringify(item) ?? String(item);
         if (seen.has(serialized)) return "Argument contains duplicate items: " + path;
         seen.add(serialized);
       }
