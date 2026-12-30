@@ -137,12 +137,12 @@ export class HashChainTrace {
     const sequence = this.records.length + 1;
     const previousHash = this.head;
     const hash = createHash("sha256").update(previousHash + "\n" + sequence + "\n" + JSON.stringify(event)).digest("hex");
-    this.records.push({ sequence, previousHash, hash, event });
+    this.records.push({ sequence, previousHash, hash, event: structuredClone(event) });
     this.head = hash;
     return hash;
   }
 
-  snapshot() { return this.records.map(record => ({ ...record })); }
+  snapshot() { return structuredClone(this.records); }
 
   verify() {
     let previousHash = "0".repeat(64);
