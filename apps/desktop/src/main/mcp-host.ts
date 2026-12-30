@@ -275,8 +275,8 @@ function shortText(value: unknown, max = 500): string | undefined {
 }
 function boundedSchema(value: unknown) {
   if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
-  try { return JSON.stringify(value).length <= 2048 ? value as Record<string, unknown> : { type: "object", properties: {} }; }
-  catch { return { type: "object", properties: {} }; }
+  try { return JSON.stringify(value).length <= 2048 ? value as Record<string, unknown> : { type: "invalid" }; }
+  catch { return { type: "invalid" }; }
 }
 function normalize(id: string, tools: any[], resources: any[], prompts: any[]): McpPrimitive[] {
   return [
