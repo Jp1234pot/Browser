@@ -19,7 +19,7 @@ server.listen(0, "127.0.0.1", () => {
   const address = server.address();
   if (!address || typeof address === "string") process.exit(70);
   const port = address.port;
-  const isPlaywright = /(?:@playwright\\/mcp|playwright-mcp)/i.test([command, ...args].join(" "));
+  const isPlaywright = /(?:@playwright.*mcp|playwright-mcp)/i.test([command, ...args].join(" "));
   const childArgs = isPlaywright && !args.some(value => value.startsWith("--proxy-server")) ? [...args, "--proxy-server=http://127.0.0.1:" + port] : args;
   const child = spawn(command, childArgs, {
     cwd: process.cwd(),
