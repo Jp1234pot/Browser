@@ -110,6 +110,9 @@ test("MCP schema validation rejects unsafe regex patterns and unsupported refere
   assert.match(validateToolArguments({ value: "aaaaaaaa" }, {
     type: "object", properties: { value: { type: "string", pattern: "^a*a*a*b$" } }
   }) ?? "", /unsafe pattern/);
+  assert.match(validateToolArguments({ value: "aaaa" }, {
+    type: "object", properties: { value: { type: "string", pattern: "^(a?)+$" } }
+  }) ?? "", /unsafe pattern/);
   assert.match(validateToolArguments({ extra: "x" }, {
     type: "object", properties: {}, patternProperties: { ".*": { type: "string" } }
   }) ?? "", /unsupported validation keyword/);
