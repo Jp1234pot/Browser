@@ -66,10 +66,11 @@ export class HttpSearchProvider implements SearchProvider {
   async search(query: string, signal?: AbortSignal) {
     if (!query.trim() || query.length > 2000) throw new TypeError("Search query must contain 1 to 2000 characters.");
     const url = new URL(this.endpoint);
-    const init: RequestInit = { method: this.method, headers: { ...this.headers, accept: "application/json" }, signal, redirect: "error" };
+    const headers = { ...this.headers, accept: "application/json" };
+    const init: RequestInit = { method: this.method, headers, signal, redirect: "error" };
     if (this.method === "GET") url.searchParams.set(this.queryParam, query);
     else {
-      init.headers = { ...init.headers, "content-type": "application/json" };
+      headers["content-type"] = "application/json";
       init.body = JSON.stringify({ [this.queryParam]: query });
     }
     const response = await this.fetcher(url, init);
