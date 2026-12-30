@@ -98,6 +98,7 @@ export function quarantineToolData(input: Omit<ProvenanceEnvelope, "trust" | "co
   const bytes = Buffer.byteLength(content, "utf8");
   if (bytes > maxBytes) content = Buffer.from(content, "utf8").subarray(0, maxBytes).toString("utf8") + "\n[quarantined output truncated]";
   const envelope: ProvenanceEnvelope = { trust: "UNTRUSTED_EXTERNAL_TOOL_DATA", ...input, content };
+  while (Buffer.byteLength(JSON.stringify(envelope), "utf8") > maxBytes && envelope.content.length) envelope.content = envelope.content.slice(0, Math.max(0, envelope.content.length - 256));
   return JSON.stringify(envelope);
 }
 
