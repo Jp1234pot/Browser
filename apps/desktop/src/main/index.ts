@@ -136,6 +136,8 @@ async function createTab(options: CreateTabOptions = {}, restored?: { id: string
   if (!restored && tabs.size >= 100) throw new Error("The maximum of 100 open tabs has been reached");
   const id = restored?.id ?? randomUUID();
   const ses = session.fromPartition(browserSessionPartition(id, agent));
+  ses.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
+  ses.setPermissionCheckHandler(() => false);
   const view = new WebContentsView({
     webPreferences: {
       session: ses,
