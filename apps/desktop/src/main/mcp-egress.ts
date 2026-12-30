@@ -7,7 +7,7 @@ import { dirname } from "node:path";
 import { matchesDomain } from "./mcp-policy";
 
 const PRIVATE_V4 = /^(?:0\.|10\.|127\.|169\.254\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.|100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.|198\.(?:18|19)\.)/;
-function isPublicAddress(address: string) {
+export function isPublicEgressAddress(address: string) {
   if (address.includes(":")) {
     const value = address.toLowerCase().split("%")[0];
     return value !== "::1" && value !== "::" && !value.startsWith("fc") && !value.startsWith("fd") && !/^fe[89ab]/.test(value) && !value.startsWith("::ffff:127.") && !value.startsWith("::ffff:10.") && !value.startsWith("::ffff:192.168.");
@@ -20,7 +20,7 @@ function permitted(host: string, allowlist: string[]) {
 async function resolvePublic(host: string, allowlist: string[]) {
   if (!permitted(host, allowlist)) throw new Error("Egress host is not allowlisted");
   const addresses = await lookup(host, { all: true, verbatim: true });
-  if (!addresses.length || addresses.some(item => !isPublicAddress(item.address))) throw new Error("Egress DNS resolved to a private or reserved address");
+  if (!addresses.length || addresses.some(item => !isPublicEgressAddress(item.address))) throw new Error("Egress DNS resolved to a private or reserved address");
   return addresses[0];
 }
 function parseAuthority(value: string) {
