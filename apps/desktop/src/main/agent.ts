@@ -236,7 +236,7 @@ async function replayLastCassette(sessionId: string) {
     }
     if (!events.some(event => event.type === "done" || event.type === "error")) emit({ type: "done" });
   });
-  return { runId: cassette.runId, eventCount: events.length, truncated: cassette.truncated };
+  return { runId: cassette.runId, eventCount: events.length, truncated: cassette.truncated, userMessage: cassette.userInput() };
 }
 function trimHistory(session: Session) { if (session.messages.length > MAX_HISTORY_MESSAGES + 1) session.messages.splice(1, session.messages.length - MAX_HISTORY_MESSAGES); }
 async function executeBinding(binding: ToolBinding, args: Record<string, unknown>, parentSignal: AbortSignal, approved: boolean, callId: string, capability: string, runId: string) {
@@ -470,6 +470,7 @@ export function registerAgentIpc(assertTrusted: (event: Electron.IpcMainInvokeEv
   ipcMain.handle("agent:replay-last", async (event, sessionId: string) => {
     assertTrusted(event);
     if (typeof sessionId !== "string" || sessionId.length > 128) throw new Error("Invalid replay session id.");
+    if (sessions.get(sessionId)?.controller) throw new Error("Cannot replay while this conversation is running.");
     return replayLastCassette(sessionId);
   });
   ipcMain.handle("agent:approve", (event, approvalId: string, decision: "once" | "allow" | "deny") => {
