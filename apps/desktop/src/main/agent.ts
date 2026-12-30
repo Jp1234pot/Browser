@@ -296,8 +296,8 @@ async function runSession(sessionId: string, userMessage: string) {
         } catch (error) {
           const message = safeError(error, config.apiKey);
           let code = error && typeof error === "object" && "code" in error && typeof error.code === "string" ? error.code : undefined;
-          if (!code && /\\b401\\b/.test(message)) code = "MCP_AUTH_401";
-          if (!code && /\\b403\\b/.test(message)) code = "MCP_AUTH_403";
+          if (!code && /\b401\b/.test(message)) code = "MCP_AUTH_401";
+          if (!code && /\b403\b/.test(message)) code = "MCP_AUTH_403";
           if (breaker.observe(scope, code)) throw new Error("Agent circuit breaker stopped repeated tool failures.");
           const structured = code ? JSON.stringify({ code, message }) : message;
           await appendTrace(sessionId, trace, { type: "tool-error", callId: call.id, code: code ?? "UNKNOWN", errorHash: createHash("sha256").update(structured).digest("hex"), durationMs: Date.now() - started });
