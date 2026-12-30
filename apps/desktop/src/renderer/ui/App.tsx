@@ -71,7 +71,7 @@ function ChromeSurface() {
       <form onSubmit={navigate} className="min-w-0 flex-1">
         <input value={address} onFocus={() => setShowSuggestions(true)} onChange={event => { setAddress(event.target.value); setShowSuggestions(true); }} onKeyDown={event => { if (event.key === "Escape") setShowSuggestions(false); }} placeholder="Search or enter address" className="w-full rounded-lg border border-slate-700 bg-slate-800 px-4 py-2 text-sm outline-none focus:border-indigo-400" />
       </form>
-      <button title={bookmarked ? "Remove bookmark" : "Bookmark this page"} disabled={!active} onClick={() => void toggleBookmark()} className="rounded-md px-2 py-1.5 text-amber-300 hover:bg-slate-700">{bookmarked ? "★" : "☆"}</button>
+      <button title={bookmarked ? "Remove bookmark" : "Bookmark this page"} disabled={!active || !/^https?:\/\//i.test(active.url)} onClick={() => void toggleBookmark()} className="rounded-md px-2 py-1.5 text-amber-300 hover:bg-slate-700">{bookmarked ? "★" : "☆"}</button>
       <button title="History" onClick={() => void openLibrary("history")} className="rounded-md px-2 py-1.5 hover:bg-slate-700">◷</button>
       <button title="Bookmarks" onClick={() => void openLibrary("bookmarks")} className="rounded-md px-2 py-1.5 hover:bg-slate-700">★</button>
       <button title="Recently closed tabs" onClick={() => void openLibrary("closed")} className="rounded-md px-2 py-1.5 hover:bg-slate-700">↶</button>
