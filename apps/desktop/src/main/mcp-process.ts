@@ -172,7 +172,8 @@ export function buildMcpProcessLaunch(input: {
       };
     }
     if (!input.allowUnsandboxed) throw new Error("macOS stdio MCP isolation requires sandbox-exec. This runtime is unavailable; explicitly set BROWSER_MCP_ALLOW_UNSANDBOXED_STDIO=1 to accept an unsandboxed server.");
-  } else if (platform === "win32" && input.windowsJobScriptPath && !input.allowUnsandboxed) {
+  } else if (platform === "win32" && input.windowsJobScriptPath) {
+    if (!input.allowUnsandboxed) throw new Error("Windows stdio MCP requires AppContainer filesystem and network isolation. The available Job Object helper only contains processes and resource use; it does not isolate files or network. The server was blocked. Set BROWSER_MCP_ALLOW_UNSANDBOXED_STDIO=1 only if you explicitly accept that risk.");
     const powershell = win32.join(env.SYSTEMROOT ?? "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
     if (platform === process.platform && !existsSync(powershell)) throw new Error("Windows PowerShell is required for MCP Job Object containment.");
     return {
@@ -181,10 +182,10 @@ export function buildMcpProcessLaunch(input: {
       env: proxyEnv,
       cwd,
       sandboxed: false,
-      isolation: "Windows Job Object: kill-on-close, active-process limit, 50% hard CPU-rate cap and 8 GiB process/job memory caps; filesystem and network isolation are not provided"
+      isolation: "Windows Job Object process containment only; filesystem and network isolation are explicitly disabled by opt-out"
     };
   } else if (platform === "win32" && !input.allowUnsandboxed) {
-    throw new Error("Windows MCP Job Object helper is unavailable. The server was blocked rather than launched without process containment.");
+    throw new Error("Windows MCP AppContainer isolation is unavailable. The server was blocked rather than launched without filesystem and network isolation.");
   } else if (platform !== "win32" && platform !== "linux" && platform !== "darwin" && !input.allowUnsandboxed) {
     throw new Error("No supported stdio MCP sandbox backend is available for this platform.");
   }

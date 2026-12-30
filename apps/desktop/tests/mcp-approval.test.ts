@@ -226,19 +226,17 @@ test("MCP launch mounts only the dedicated Playwright browser cache", () => {
   }
 });
 
-test("Windows MCP launch uses a Job Object wrapper rather than an unsupervised child", () => {
-  assert.throws(() => buildMcpProcessLaunch({
-    platform: "win32", command: "node", args: ["server.js"], env: { SYSTEMROOT: "C:\\Windows" }, proxyPath: "C:\\app\\proxy.js"
-  }), /Job Object helper is unavailable/);
-  const launch = buildMcpProcessLaunch({
-    platform: "win32", command: "node", args: ["server.js"], env: { SYSTEMROOT: "C:\\Windows" }, proxyPath: "C:\\app\\proxy.js",
+test("Windows MCP launch fails closed without AppContainer isolation", () => {
+  const input = {
+    platform: "win32" as const, command: "node", args: ["server.js"], env: { SYSTEMROOT: "C:\\Windows" }, proxyPath: "C:\\app\\proxy.js",
     windowsJobScriptPath: "C:\\app\\mcp-windows-job.ps1"
-  });
+  };
+  assert.throws(() => buildMcpProcessLaunch(input), /requires AppContainer filesystem and network isolation/);
+  const launch = buildMcpProcessLaunch({ ...input, allowUnsandboxed: true });
   assert.equal(launch.sandboxed, false);
   assert.ok(launch.args.includes("C:\\app\\mcp-windows-job.ps1"));
-  assert.match(launch.isolation, /Windows Job Object/);
-  assert.match(launch.isolation, /50% hard CPU-rate cap/);
-  assert.match(launch.isolation, /network isolation are not provided/);
+  assert.match(launch.isolation, /Windows Job Object process containment only/);
+  assert.match(launch.isolation, /explicitly disabled by opt-out/);
 });
 
 test("macOS sandbox profile restricts filesystem reads and denies network", () => {
