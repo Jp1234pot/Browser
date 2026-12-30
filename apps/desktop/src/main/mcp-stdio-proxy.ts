@@ -65,7 +65,7 @@ child.once("exit", (code, signal) => {
   if (signal && !process.exitCode) process.exitCode = signal === "SIGTERM" ? 143 : 128;
   else if (code !== null) process.exitCode = code;
   if (!process.stdin.destroyed) {
-    process.stdin.unpipe(child?.stdin);
+    process.stdin.unpipe(child?.stdin ?? undefined);
     process.stdin.destroy();
   }
 });
