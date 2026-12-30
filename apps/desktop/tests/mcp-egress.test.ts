@@ -50,3 +50,27 @@ test("MCP egress extracts and validates TLS ClientHello SNI", () => {
   assert.equal(extractTlsServerName(Buffer.from([23, 3, 3, 0, 0])), null);
   assert.equal(extractTlsServerName(Buffer.from([22, 3, 1, 0xff, 0xff])), null);
 });
+
+test("MCP egress rejects an allowlisted hostname that resolves to loopback", { timeout: 5000 }, async () => {
+  const directory = await mkdtemp(join(tmpdir(), "browser-egress-local-"));
+  const socketPath = join(directory, "proxy.sock");
+  const broker = new McpEgressBroker(socketPath, ["localhost"]);
+  await broker.start();
+  const client = createConnection(socketPath);
+  try {
+    const response = await new Promise<string>((resolve, reject) => {
+      let output = "";
+      client.on("connect", () => client.write("CONNECT localhost:443 HTTP/1.1\r\nHost: localhost\r\n\r\n"));
+      client.on("data", chunk => { output += chunk.toString(); });
+      client.on("end", () => resolve(output));
+      client.on("error", reject);
+      setTimeout(() => reject(new Error("egress broker response timed out")), 3000);
+    });
+    assert.match(response, /^HTTP\/1\.1 403/);
+    assert.match(response, /private or reserved address/);
+  } finally {
+    client.destroy();
+    await broker.close();
+    await rm(directory, { recursive: true, force: true });
+  }
+});
