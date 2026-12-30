@@ -54,6 +54,15 @@ function safeError(error: unknown, secret = "") {
   if (secret.length >= 8) message = message.split(secret).join("[redacted]");
   return message.slice(0, 1500);
 }
+function safeTaskUrl(value: string) {
+  try {
+    const url = new URL(value);
+    url.username = "";
+    url.password = "";
+    for (const key of [...url.searchParams.keys()]) if (/(token|secret|password|key|auth|session|code)/i.test(key)) url.searchParams.set(key, "[redacted]");
+    return url.toString();
+  } catch { return value; }
+}
 async function ensureSafeStorage() {
   if (!await safeStorage.isAsyncEncryptionAvailable()) throw new Error("OS credential encryption is unavailable");
   if (process.platform === "linux" && safeStorage.getSelectedStorageBackend() === "basic_text") {
@@ -376,7 +385,7 @@ async function runSessionWithCassette(sessionId: string, userMessage: string, ru
     if (!config) throw new Error("Configure an LLM provider in Assistant settings before sending a message.");
     const sourceTabId = getActiveBrowserTabId();
     const sourceUrl = getActiveBrowserPageUrl(sourceTabId) ?? "about:blank";
-    const safeSourceUrl = approvalUrl(sourceUrl) ?? sourceUrl;
+    const safeSourceUrl = safeTaskUrl(sourceUrl) ?? sourceUrl;
     if (/^https?:\/\//i.test(safeSourceUrl)) await getTaskStore().update(taskId, state => { if (!state.visitedUrls.includes(safeSourceUrl)) state.visitedUrls.push(safeSourceUrl); });
     const agentPageId = await createAgentBrowserPage(sourceUrl);
     agentTabId = agentPageId;
@@ -464,7 +473,7 @@ async function runSessionWithCassette(sessionId: string, userMessage: string, ru
         const checkpointKind = irreversibleCheckpoint(binding.name, requested.arguments, targetDescription);
         let checkpoint: AgentCheckpoint | undefined;
         if (checkpointKind) {
-          checkpoint = { id: randomUUID(), stepId, kind: checkpointKind, tool: binding.name, target: (() => { const value = String(requested.arguments.targetRef ?? requested.arguments.ref ?? requested.arguments.selector ?? requested.arguments.url ?? ""); return approvalUrl(value) ?? value; })(), status: "pending", createdAt: Date.now() };
+          checkpoint = { id: randomUUID(), stepId, kind: checkpointKind, tool: binding.name, target: (() => { const value = String(requested.arguments.targetRef ?? requested.arguments.ref ?? requested.arguments.selector ?? requested.arguments.url ?? ""); return safeTaskUrl(value); })(), status: "pending", createdAt: Date.now() };
           await getTaskStore().update(taskId, state => { state.pendingCheckpoints.push(checkpoint!); });
           await appendTrace(sessionId, runId, trace, { type: "checkpoint-created", checkpointId: checkpoint.id, kind: checkpoint.kind, stepId, target: checkpoint.target });
         }
@@ -489,7 +498,7 @@ async function runSessionWithCassette(sessionId: string, userMessage: string, ru
         }
         const targetRef = String(requested.arguments.targetRef ?? requested.arguments.ref ?? requested.arguments.selector ?? requested.arguments.url ?? "");
         const fingerprint = actionFingerprint({ tabId: binding.targetTabId ?? "", origin: binding.domain, actionType: binding.name, targetRef, formStateHash: hashArguments(requested.arguments) });
-        const mutating = binding.name !== "ask_human" && (binding.annotations?.readOnlyHint !== true || Boolean(checkpoint));
+        const mutating = Boolean(checkpoint) || binding.annotations?.destructiveHint === true || (Boolean(binding.serverId) && binding.annotations?.readOnlyHint !== true) || binding.name === "browser_click" || binding.name === "browser_press_key" || (binding.name === "browser_tabs" && ["create", "close"].includes(String(requested.arguments.action ?? "")));
         if (mutating) {
           const now = Date.now();
           for (const [key, at] of actionClaims) if (now - at > 120000) actionClaims.delete(key);
@@ -542,7 +551,7 @@ async function runSessionWithCassette(sessionId: string, userMessage: string, ru
             if (!state.completedStepIds.includes(stepId)) state.completedStepIds.push(stepId);
             const currentUrl = getActiveBrowserPageUrl(binding.targetTabId);
             const candidates = [currentUrl, typeof output === "object" && output && "url" in output ? String((output as { url: unknown }).url) : "", typeof requested.arguments.url === "string" ? requested.arguments.url : ""];
-            for (const value of candidates) if (typeof value === "string" && /^https?:\/\//i.test(value)) { const safe = approvalUrl(value) ?? value; if (!state.visitedUrls.includes(safe)) state.visitedUrls.push(safe); }
+            for (const value of candidates) if (typeof value === "string" && /^https?:\/\//i.test(value)) { const safe = safeTaskUrl(value); if (!state.visitedUrls.includes(safe)) state.visitedUrls.push(safe); }
           });
           await appendTrace(sessionId, runId, trace, { type: "tool-result", callId: call.id, resultHash: createHash("sha256").update(serialized).digest("hex"), durationMs: Date.now() - started });
           const warnings = pageWarningSignals(serialized);

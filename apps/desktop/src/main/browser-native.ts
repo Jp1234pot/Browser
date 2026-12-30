@@ -243,7 +243,7 @@ async function waitFor(page: Page, args: Record<string, unknown>, signal: AbortS
 export async function inspectNativeBrowserAction(args: Record<string, unknown>, tabId?: string): Promise<{ tag: string; type: string; role: string; label: string; text: string; isSubmit: boolean; isFileInput: boolean; formAction: string }> {
   const page = pageFor(tabId);
   const resolved = await resolveElement(page, args);
-  return resolved.frame.executeJavaScript(`(() => {
+  return resolved.frame.executeJavaScript<{ tag: string; type: string; role: string; label: string; text: string; isSubmit: boolean; isFileInput: boolean; formAction: string }>(`(() => {
     const { el }=${resolveScript(args)};
     const label=String(el.getAttribute("aria-label") || el.getAttribute("title") || el.innerText || el.value || "").slice(0,500);
     const type=String(el.getAttribute("type") || "");
