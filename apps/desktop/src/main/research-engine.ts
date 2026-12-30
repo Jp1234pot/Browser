@@ -199,8 +199,29 @@ function validateValue(value: unknown, schema: Record<string, unknown>, path: st
   }
 }
 
+function assertSupportedSchema(schema: unknown, depth = 0): asserts schema is Record<string, unknown> {
+  if (!schema || typeof schema !== "object" || Array.isArray(schema) || depth > 12) throw new TypeError("JSON schema nodes must be objects with a maximum depth of 12.");
+  const source = schema as Record<string, unknown>;
+  const allowed = new Set(["type", "properties", "required", "additionalProperties", "items", "enum", "const", "minimum", "maximum", "minLength", "maxLength", "minItems", "maxItems", "pattern", "format"]);
+  for (const key of Object.keys(source)) if (!allowed.has(key)) throw new TypeError("Unsupported JSON schema keyword: " + key);
+  if (source.type !== undefined && !["object", "array", "string", "number", "integer", "boolean", "null"].includes(String(source.type))) throw new TypeError("Unsupported JSON schema type.");
+  if (source.properties !== undefined) {
+    if (!source.properties || typeof source.properties !== "object" || Array.isArray(source.properties) || Object.keys(source.properties).length > 100) throw new TypeError("JSON schema properties must be an object with at most 100 keys.");
+    for (const child of Object.values(source.properties)) assertSupportedSchema(child, depth + 1);
+  }
+  if (source.items !== undefined) assertSupportedSchema(source.items, depth + 1);
+  if (source.required !== undefined && (!Array.isArray(source.required) || source.required.some(item => typeof item !== "string"))) throw new TypeError("JSON schema required must be an array of property names.");
+  if (source.enum !== undefined && (!Array.isArray(source.enum) || source.enum.length > 100)) throw new TypeError("JSON schema enum must contain at most 100 values.");
+  if (source.additionalProperties !== undefined && typeof source.additionalProperties !== "boolean") throw new TypeError("Only boolean additionalProperties is supported.");
+  if (source.pattern !== undefined) {
+    if (typeof source.pattern !== "string" || source.pattern.length > 500) throw new TypeError("JSON schema pattern is invalid or too long.");
+    try { new RegExp(source.pattern); } catch { throw new TypeError("JSON schema pattern is invalid."); }
+  }
+  if (source.format !== undefined && source.format !== "uri") throw new TypeError("Only the uri string format is supported.");
+}
+
 export function validateJsonSchema(value: unknown, schema: unknown) {
-  if (!schema || typeof schema !== "object" || Array.isArray(schema)) throw new TypeError("A JSON schema object is required.");
+  assertSupportedSchema(schema);
   const source = schema as Record<string, unknown>;
   if (JSON.stringify(source).length > 32000) throw new TypeError("JSON schema exceeds the 32 KB limit.");
   const errors: string[] = [];
