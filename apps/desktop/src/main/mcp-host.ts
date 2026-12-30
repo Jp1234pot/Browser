@@ -7,7 +7,7 @@ import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 import { IPC, McpApprovalRequest, McpPrimitive, McpRiskKind, McpServerConfig, McpServerState, McpServerStatus, McpToolSummary } from "@browser/shared";
 import { isMcpToolEnabled, setMcpToolEnabled } from "./store";
 import { getActiveBrowserPageUrl } from "./browser-tools";
-import { classifyMcpRisk, findDeniedOrigin, matchesDomain, riskRequiresPrompt } from "./mcp-policy";
+import { classifyMcpRisk, findDeniedOrigin, matchesDomain, riskRequiresPrompt, withPlaywrightSafetyArgs } from "./mcp-policy";
 import { stopMcpTransport } from "./mcp-lifecycle";
 import { registerMcpApprovalResolveHandler } from "./mcp-approval-ipc";
 
@@ -219,7 +219,7 @@ function makeTransport(config: McpServerConfig): Transport {
       if (/(TOKEN|KEY|SECRET|PASSWORD|CREDENTIAL|AUTH)/i.test(key) && !value.startsWith("$ENV:")) throw new Error("Use an $ENV:NAME reference for secret variable " + key);
       env[key] = resolveEnvValue(value, key);
     }
-    return new StdioClientTransport({ command: config.command, args: config.args ?? [], cwd: config.cwd || undefined, env });
+    return new StdioClientTransport({ command: config.command, args: withPlaywrightSafetyArgs(config.command, config.args ?? []), cwd: config.cwd || undefined, env });
   }
   if (!config.url) throw new Error("HTTP URL is required");
   const url = new URL(config.url);
