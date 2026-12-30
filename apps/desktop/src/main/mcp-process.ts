@@ -47,7 +47,7 @@ export function buildMcpProcessLaunch(input: {
         ...Object.entries(env).flatMap(([key, value]) => ["--setenv", key, value]),
         "--setenv", "HOME", "/tmp/mcp-home", "--setenv", "TMPDIR", "/tmp", "--setenv", "ELECTRON_RUN_AS_NODE", "1",
         "--bind", input.egressSocketPath, input.egressSocketPath,
-        "--chdir", cwd, "--", "/bin/sh", "-c", "ip link set lo up && exec \\"$@\\"", "mcp-egress", process.execPath, input.egressBridgePath, input.egressSocketPath, command, ...args
+        "--chdir", cwd, "--", "/bin/sh", "-c", "ip link set lo up && exec \"$@\"", "mcp-egress", process.execPath, input.egressBridgePath, input.egressSocketPath, command, ...args
       ];
       return {
         command: process.execPath,
@@ -74,7 +74,7 @@ export function buildMcpProcessLaunch(input: {
     }
     if (!input.allowUnsandboxed) throw new Error("macOS stdio MCP isolation requires sandbox-exec. This runtime is unavailable; explicitly set BROWSER_MCP_ALLOW_UNSANDBOXED_STDIO=1 to accept an unsandboxed server.");
   } else if (platform === "win32" && input.windowsJobScriptPath) {
-    const powershell = join(env.SYSTEMROOT ?? "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
+    const powershell = win32.join(env.SYSTEMROOT ?? "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
     if (!existsSync(powershell)) throw new Error("Windows PowerShell is required for MCP Job Object containment.");
     return {
       command: powershell,
