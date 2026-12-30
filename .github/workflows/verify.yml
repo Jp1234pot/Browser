@@ -27,6 +27,9 @@ jobs:
       - run: npm test
       - run: npm run typecheck
       - run: npm run build
+      - name: Verify Linux MCP sandbox
+        if: runner.os == 'Linux'
+        run: node --experimental-strip-types --test apps/desktop/tests/mcp-linux-sandbox.integration.test.ts
       - name: Verify electron-builder packaging
         run: npm run package
 
