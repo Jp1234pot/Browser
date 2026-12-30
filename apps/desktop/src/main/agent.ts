@@ -366,7 +366,7 @@ async function runSessionWithCassette(sessionId: string, userMessage: string, ru
         const call: AgentToolCall = { id: requested.id, name: binding.name, serverId: binding.serverId, arguments: displayArguments(requested.arguments, binding.name === "browser_fill") };
         emit({ type: "tool-start", call, domain: binding.domain });
         cassette.appendToolCall({
-          callId: call.id, tool: binding.name, serverId: binding.serverId, origin: binding.domain,
+          callId: call.id, tool: binding.name, ...(binding.serverId ? { serverId: binding.serverId } : {}), origin: binding.domain,
           argsHash: hashArguments(requested.arguments), arguments: requested.arguments,
           schemaHash: createHash("sha256").update(JSON.stringify(binding.schema)).digest("hex")
         });
