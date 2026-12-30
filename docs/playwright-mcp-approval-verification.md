@@ -21,8 +21,11 @@ The policy tests verify:
 - Playwright MCP startup adds `--isolated` and `--no-webmcp` unless already present.
 - Domain denylist host matching and navigation URL scheme checks.
 - Untrusted renderer IPC cannot resolve a pending approval.
-- Stdio teardown escalates after a failed graceful close.\n- Linux/macOS sandbox launch policy and fail-closed behavior on unsupported platforms.\n- The stdio proxy terminates a descendant process when its MCP server is stopped.
-
+- Stdio teardown escalates after a failed graceful close.
+- Linux egress launch requires the broker, bridge, loopback setup, and namespace isolation.
+- Windows launch selects the Job Object wrapper and reports its containment limits.
+- Private, loopback, link-local, documentation, multicast, and reserved IP ranges are rejected by the egress policy.
+- The stdio proxy terminates a descendant process when its MCP server is stopped.
 ## Manual smoke checklist
 
 - [ ] Add Playwright MCP using `stdio` (for example `npx -y @playwright/mcp`) and verify it reaches **connected**. Confirm the process arguments include `--isolated --no-webmcp`.
@@ -32,7 +35,11 @@ The policy tests verify:
 - [ ] Configure `BROWSER_MCP_DOMAIN_DENYLIST` with a test host; verify navigation targeting that host is blocked before approval and execution.
 - [ ] If WebMCP is deliberately enabled in a separate test configuration, verify every `webmcp_` tool still requires approval regardless of its annotations or description.
 - [ ] Start an agent run that invokes an MCP tool, press **Stop run**, and verify the active call is cancelled and no later tool calls are dispatched.
-- [ ] On Linux, verify `bwrap` and `prlimit` are installed; connect a stdio MCP server and verify it has no network access and cannot write outside temporary directories.\n- [ ] On macOS, verify `sandbox-exec` is available and the stdio server cannot access the network or write outside temporary directories.\n- [ ] On Windows, verify stdio startup is blocked by default; only enable the explicit unsandboxed override for a trusted test server.\n- [ ] Close the app while the stdio server is connected; verify the server and a spawned descendant both exit.
+- [ ] On Linux, install `bwrap`, `prlimit`, and `iproute2`; configure `BROWSER_MCP_EGRESS_ALLOWLIST=example.com,*.trusted.example`; verify an allowed HTTPS host works, an unlisted host fails, and a hostname resolving to a private address is rejected.
+- [ ] On Linux, verify the MCP process cannot make direct network connections around the proxy and cannot write outside temporary directories.
+- [ ] On macOS, verify `sandbox-exec` is available and the stdio server cannot access the network or write outside temporary directories.
+- [ ] On Windows, verify the MCP child is assigned to a Job Object, descendants terminate with the wrapper, and CPU/memory/process limits apply.
+- [ ] Close the app while the stdio server is connected; verify the server and a spawned descendant both exit.
 - [ ] Run `npm test`.
 - [ ] Run `npm run typecheck` (renderer and Electron `tsc --noEmit` checks).
 - [ ] Run `npm run build`.
