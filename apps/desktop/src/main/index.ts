@@ -92,6 +92,8 @@ function safeWebContents(view: WebContentsView): void {
 }
 
 async function createTab(options: CreateTabOptions = {}, restored?: { id: string; title: string }): Promise<BrowserTab> {
+  if (!options || typeof options !== "object" || Array.isArray(options) || (options.url !== undefined && (typeof options.url !== "string" || options.url.length > 8192)) || (options.active !== undefined && typeof options.active !== "boolean")) throw new Error("Invalid tab options");
+  if (!restored && tabs.size >= 100) throw new Error("The maximum of 100 open tabs has been reached");
   const id = restored?.id ?? randomUUID();
   const ses = session.fromPartition(`persist:browser-tab-${id}`);
   const view = new WebContentsView({
@@ -194,6 +196,7 @@ function registerIpc(): void {
   });
   ipcMain.handle(IPC.tabsNavigate, async (event, id: TabId, input: string) => {
     assertTrustedShell(event);
+    if (typeof input !== "string" || input.length > 8192) throw new Error("Invalid navigation input");
     const tab = requireTab(id);
     const url = normalizeInput(input);
     await tab.view.webContents.loadURL(url);
