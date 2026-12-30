@@ -59,7 +59,7 @@ function extractTarget(args: Record<string, unknown>, fallback?: string): string
 }
 function classifyRisk(name: string, annotations?: McpPrimitive["annotations"]): RiskKind {
   const value = name.toLowerCase();
-  if (/(exec[_:-]?(code|script|javascript|python|shell|command)|execute[_:-]?(code|script|javascript|python|shell|command)|run[_:-]?(code|script)|code[_:-]?exec|\\beval(?:uate)?\\b)/i.test(value) || /^(exec|shell|terminal|python|javascript|evaluate|eval)$/.test(value) || (value.startsWith("playwright:") && /evaluate|execute|eval/i.test(value))) return "code";
+  if (/(exec[_:-]?(code|script|javascript|python|shell|command)|execute[_:-]?(code|script|javascript|python|shell|command)|run[_:-]?(code|script)|code[_:-]?exec|\beval(?:uate)?\b)/i.test(value) || /^(exec|shell|terminal|python|javascript|evaluate|eval)$/.test(value) || (value.startsWith("playwright:") && /evaluate|execute|eval/i.test(value))) return "code";
   if (/(upload|download|attach[_:-]?file|set[_:-]?input[_:-]?files|save[_:-]?file)/i.test(value)) return "file";
   if (/(auth|login|logout|credential|cookie|localstorage|sessionstorage|storage|token|password)/i.test(value)) return "auth";
   if (/(form[_:-]?submit|submit[_:-]?form|submit|send[_:-]?form)/i.test(value)) return "form";
