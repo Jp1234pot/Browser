@@ -254,7 +254,7 @@ function makeTransport(config: McpServerConfig, egressSocketPath?: string, egres
       env,
       proxyPath: app.isPackaged ? join(process.resourcesPath, "app.asar.unpacked", "apps", "desktop", "dist-electron", "main", "mcp-stdio-proxy.js") : join(__dirname, "mcp-stdio-proxy.js"),
       egressBridgePath: app.isPackaged ? join(process.resourcesPath, "app.asar.unpacked", "apps", "desktop", "dist-electron", "main", "mcp-egress-bridge.js") : join(__dirname, "mcp-egress-bridge.js"),
-      runtimePaths: [process.execPath],
+      runtimePaths: [process.execPath, join(app.isPackaged ? process.resourcesPath : app.getAppPath(), "apps", "desktop", "dist-electron", "main", "mcp-egress-bridge.js")],
       windowsJobScriptPath: app.isPackaged ? join(process.resourcesPath, "mcp-windows-job.ps1") : join(app.getAppPath(), "apps", "desktop", "src", "main", "mcp-windows-job.ps1"),
       egressSocketPath,
       egressSocketDir,
@@ -358,9 +358,9 @@ async function connect(entry: Entry, retrying = false) {
       const socketPath = join(egressSocketDir, "egress.sock");
       const allowlist = domainRules("BROWSER_MCP_EGRESS_ALLOWLIST");
       const broker = new McpEgressBroker(socketPath, allowlist.length ? allowlist : domainRules("BROWSER_MCP_DOMAIN_ALLOWLIST"));
-      egressSocketPath = await broker.start();
       entry.egressBroker = broker;
       entry.egressBrokerDir = egressSocketDir;
+      egressSocketPath = await broker.start();
     }
     const transport = makeTransport(entry.config, egressSocketPath, egressSocketDir);
     entry.client = client;
