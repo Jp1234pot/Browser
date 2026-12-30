@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { consumeCapability, hashArguments, issueCapability, validateToolArguments } from "./mcp-security";
 import { chmod, mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
@@ -243,7 +244,7 @@ function makeTransport(config: McpServerConfig, egressSocketPath?: string): Tran
       bwrap: findExecutable("bwrap", env, process.platform),
       prlimit: findExecutable("prlimit", env, process.platform),
       sandboxExec: findExecutable("sandbox-exec", env, process.platform),
-      ip: findExecutable("ip", env, process.platform) ?? ["/usr/sbin/ip", "/sbin/ip"].find(path => process.platform === "linux" && require("node:fs").existsSync(path))
+      ip: findExecutable("ip", env, process.platform) ?? ["/usr/sbin/ip", "/sbin/ip"].find(path => process.platform === "linux" && existsSync(path))
     };
     const launch = buildMcpProcessLaunch({
       platform: process.platform,
