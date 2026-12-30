@@ -264,6 +264,7 @@ async function buildMcpServer() {
       title: name.replaceAll("_", " "),
       description,
       inputSchema,
+      _meta: {},
       annotations: { readOnlyHint: readOnly, destructiveHint: destructive, openWorldHint: openWorld }
     };
     const callback = async (args: unknown) => withToolLock(async () => textResult(await handler(args as Record<string, unknown>), "Browser operation completed."));
