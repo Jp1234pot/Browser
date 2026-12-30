@@ -5,6 +5,7 @@ import { dirname, join } from "node:path";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 import { IPC, McpPrimitive, McpServerConfig, McpServerState } from "@browser/shared";
+import { isMcpToolEnabled, setMcpToolEnabled } from "./store";
 
 type Transport = StdioClientTransport | StreamableHTTPClientTransport;
 type Entry = { config: McpServerConfig; client?: Client; transport?: Transport; state: McpServerState; generation: number; retry?: NodeJS.Timeout; retries: number; closing: boolean };
@@ -21,7 +22,7 @@ let writes = Promise.resolve();
 const CONNECT_TIMEOUT = 15000;
 const CALL_TIMEOUT = 60000;
 
-const snapshot = () => [...entries.values()].map(entry => structuredClone(entry.state));
+const snapshot = () => [...entries.values()].map(entry => { const value = structuredClone(entry.state); value.primitives = value.primitives.map(item => item.kind === "tool" ? { ...item, enabled: isMcpToolEnabled(value.id, item.name) } : item); return value; });
 function publish() {
   const states = snapshot();
   for (const contents of surfaces()) if (!contents.isDestroyed()) contents.send(IPC.mcpChanged, states);
@@ -292,6 +293,15 @@ export function registerMcpIpc(assertTrusted: (event: Electron.IpcMainInvokeEven
     publish();
     return snapshot();
   });
+  ipcMain.handle(IPC.mcpSetToolEnabled, (event, id: string, name: string, enabled: boolean) => {
+    assertTrusted(event);
+    if (typeof name !== "string" || !name || name.length > 200 || typeof enabled !== "boolean") throw new Error("Invalid MCP tool permission");
+    const entry = requireEntry(id);
+    if (!entry.state.primitives.some(item => item.kind === "tool" && item.name === name)) throw new Error("Unknown MCP tool");
+    setMcpToolEnabled(id, name, enabled);
+    publish();
+    return snapshot();
+  });
   ipcMain.handle(IPC.mcpReconnect, async (event, id: string) => {
     assertTrusted(event);
     const entry = requireEntry(id);
@@ -306,6 +316,7 @@ export function registerMcpIpc(assertTrusted: (event: Electron.IpcMainInvokeEven
     if (entry.state.status !== "connected" || !entry.client) throw new Error("MCP server is not connected");
     const primitive = entry.state.primitives.find(item => item.kind === "tool" && item.name === name);
     if (!primitive) throw new Error("Tool not found on this server");
+    if (!isMcpToolEnabled(id, name)) throw new Error("This MCP tool is not enabled. Opt in through MCP Manager first.");
     if (primitive.annotations?.readOnlyHint !== true || primitive.annotations?.destructiveHint === true) {
       throw new Error("Manual testing is limited to explicitly read-only tools. Use the assistant chat to approve mutating or unannotated tools.");
     }
