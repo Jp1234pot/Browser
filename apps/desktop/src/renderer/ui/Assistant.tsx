@@ -218,7 +218,6 @@ export default function Assistant() {
     </header>
     {settings && <div className="mb-3"><Settings close={() => setSettings(false)} /></div>}
     <div ref={scrollRef} className="min-h-0 flex-1 space-y-3 overflow-y-auto pr-1">
-      {toolCatalog.length > 0 && serverStatuses.length > 0 && null}
       {!items.length && <div className="mt-8 rounded-2xl border border-slate-800 bg-slate-800/40 p-4">
         <p className="text-sm font-medium">What should we work on?</p>
         <p className="mt-2 text-xs leading-5 text-slate-400">I can inspect the active page, navigate, interact with elements, and use connected MCP tools. Actions that can change state require your approval.</p>
