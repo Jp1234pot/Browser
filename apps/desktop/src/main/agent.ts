@@ -284,7 +284,7 @@ async function runSession(sessionId: string, userMessage: string) {
             continue;
           }
           approved = true;
-        } else if (requiresApproval(binding)) approved = true;
+        }
         const capability = issueCapability({ runId, origin: binding.domain, toolNamespace: (binding.serverId ?? "browser") + ":" + binding.name, argsHash: hashArguments(requested.arguments), expiresAt: Date.now() + 30000 });
         const started = Date.now();
         try {
