@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { classifyMcpRisk, findDeniedOrigin, riskRequiresPrompt } from "../src/main/mcp-policy.ts";
+import { classifyMcpRisk, findDeniedOrigin, riskRequiresPrompt, withPlaywrightSafetyArgs, isSafeNavigationUrl } from "../src/main/mcp-policy.ts";
 import { registerMcpApprovalResolveHandler } from "../src/main/mcp-approval-ipc.ts";
 import { stopMcpTransport } from "../src/main/mcp-lifecycle.ts";
 
@@ -16,6 +16,23 @@ test("Playwright code execution and mutating tools require approval by default",
     assert.equal(riskRequiresPrompt(risk), true, name);
   }
   assert.equal(riskRequiresPrompt(classifyMcpRisk("playwright:snapshot")), false);
+  assert.equal(riskRequiresPrompt(classifyMcpRisk("browser_snapshot", { readOnlyHint: false })), false);
+  assert.equal(riskRequiresPrompt(classifyMcpRisk("browser_click", { readOnlyHint: true })), true);
+  assert.equal(riskRequiresPrompt(classifyMcpRisk("webmcp_search", { readOnlyHint: true })), true);
+  assert.equal(riskRequiresPrompt(classifyMcpRisk("custom_read_tool", { readOnlyHint: true })), true);
+});
+
+test("Playwright MCP defaults to isolated mode with WebMCP disabled", () => {
+  assert.deepEqual(withPlaywrightSafetyArgs("npx", ["-y", "@playwright/mcp"]), ["-y", "@playwright/mcp", "--isolated", "--no-webmcp"]);
+  assert.deepEqual(withPlaywrightSafetyArgs("playwright-mcp", ["--isolated", "--no-webmcp"]), ["--isolated", "--no-webmcp"]);
+  assert.deepEqual(withPlaywrightSafetyArgs("node", ["server.mjs"]), ["server.mjs"]);
+});
+
+test("navigation policy accepts only HTTP and HTTPS destinations", () => {
+  assert.equal(isSafeNavigationUrl("https://example.com/path"), true);
+  assert.equal(isSafeNavigationUrl("http://localhost:3000"), true);
+  assert.equal(isSafeNavigationUrl("file:///etc/passwd"), false);
+  assert.equal(isSafeNavigationUrl("javascript:alert(1)"), false);
 });
 
 test("domain denylist matches exact hosts and subdomains without suffix confusion", () => {
