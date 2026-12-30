@@ -222,7 +222,7 @@ async function withToolLock<T>(action: () => Promise<T>): Promise<T> {
 function textResult(value: unknown, fallback: string) {
   if (!value || typeof value !== "object" || Array.isArray(value)) return { content: [{ type: "text" as const, text: fallback }] };
   let serialized = fallback;
-  try { serialized = JSON.stringify(value); } catch { /* Keep the bounded fallback. */ }
+  try { serialized = JSON.stringify(value) ?? fallback; } catch { /* Keep the bounded fallback. */ }
   if (serialized.length > 48000) {
     const preview = serialized.slice(0, 47000) + "…[result truncated]";
     return {
