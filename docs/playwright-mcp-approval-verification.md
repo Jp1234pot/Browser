@@ -12,4 +12,5 @@ Run `npm test` for policy and IPC/lifecycle tests. The suite checks that Playwri
 - [ ] Deny a gated action; verify it is not dispatched, then issue a harmless snapshot to confirm the session remains usable.
 - [ ] Configure `BROWSER_MCP_DOMAIN_DENYLIST` with a test host; verify navigation targeting that host is blocked before approval and execution.
 - [ ] Close the app while the stdio server is connected; verify the child process exits and no orphan remains.
-- [ ] Run `npx tsc --noEmit` with the repository's configured project checks, then run `npm run typecheck` and `npm run build`.
+- [ ] Run `npx tsc -p apps/desktop/tsconfig.renderer.json --noEmit` and `npx tsc -p apps/desktop/tsconfig.electron.json --noEmit` (also covered by `npm run typecheck`).
+- [ ] Run `npm run build`.
