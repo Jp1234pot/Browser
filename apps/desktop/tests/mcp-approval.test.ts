@@ -84,3 +84,56 @@ test("stdio child teardown attempts graceful close then escalates on shutdown", 
   assert.deepEqual(signals, ["SIGTERM", "SIGKILL"]);
   assert.deepEqual(waits, [750]);
 });
+
+
+import { consumeCapability, hashArguments, issueCapability, pendingCapabilityCount, quarantineToolData, revokeCapabilities, validateToolArguments, RunCircuitBreaker, HashChainTrace } from "../src/main/mcp-security.ts";
+
+test("capabilities are short-lived, single-use, and bound to run, origin, namespace and arguments", () => {
+  const args = { url: "https://example.com", action: "click" };
+  const binding = { runId: "run-1", origin: "https://example.com", toolNamespace: "server:click", argsHash: hashArguments(args), expiresAt: 50000 };
+  const token = issueCapability(binding, 10000);
+  const expected = { runId: "run-1", origin: "https://example.com", toolNamespace: "server:click", argsHash: hashArguments(args) };
+  assert.equal(consumeCapability(token, { ...expected, origin: "https://attacker.example" }, 10001), false);
+  assert.equal(consumeCapability(token, expected, 10002), false, "failed binding attempts consume the token");
+  const second = issueCapability(binding, 10000);
+  assert.equal(consumeCapability(second, expected, 10002), true);
+  assert.equal(consumeCapability(second, expected, 10003), false, "a token cannot be replayed");
+  const expired = issueCapability(binding, 10000);
+  assert.equal(consumeCapability(expired, expected, 40001), false);
+  revokeCapabilities();
+  assert.equal(pendingCapabilityCount(), 0);
+});
+
+test("MCP argument validation rejects schema mismatches before authorization", () => {
+  const schema = { type: "object", properties: { url: { type: "string", minLength: 8 }, count: { type: "integer", minimum: 1 } }, required: ["url"], additionalProperties: false };
+  assert.equal(validateToolArguments({ url: "https://a.test", count: 2 }, schema), undefined);
+  assert.match(validateToolArguments({ count: 2 }, schema) ?? "", /Missing required/);
+  assert.match(validateToolArguments({ url: 4 }, schema) ?? "", /wrong type/);
+  assert.match(validateToolArguments({ url: "https://a.test", extra: true }, schema) ?? "", /Unknown argument/);
+  assert.match(validateToolArguments({ url: "https://a.test", count: 0 }, schema) ?? "", /minimum/);
+  assert.match(validateToolArguments({}, undefined) ?? "", /no valid object input schema/);
+});
+
+test("quarantined tool output carries provenance and a byte ceiling", () => {
+  const output = quarantineToolData({ origin: "https://example.com", source: "MCP tool output", frameDepth: 2, isCrossOrigin: true }, { text: "x".repeat(200) }, 80);
+  const envelope = JSON.parse(output);
+  assert.equal(envelope.trust, "UNTRUSTED_EXTERNAL_TOOL_DATA");
+  assert.equal(envelope.origin, "https://example.com");
+  assert.equal(envelope.frameDepth, 2);
+  assert.equal(envelope.isCrossOrigin, true);
+  assert.match(envelope.content, /truncated/);
+});
+
+test("circuit breaker stops repeated calls and hash-chain traces verify tampering", () => {
+  const breaker = new RunCircuitBreaker();
+  for (let i = 0; i < 3; i++) assert.equal(breaker.observe("same-call"), false);
+  assert.equal(breaker.observe("same-call"), true);
+  assert.equal(breaker.isStopped(), true);
+  const trace = new HashChainTrace();
+  trace.append({ type: "tool-call", name: "snapshot" });
+  trace.append({ type: "approval", decision: "once" });
+  assert.equal(trace.verify(), true);
+  const records = trace.snapshot();
+  records[0].event = { type: "tool-call", name: "execute" };
+  assert.equal(trace.verify(), true, "snapshot mutation does not mutate internal trace");
+});
