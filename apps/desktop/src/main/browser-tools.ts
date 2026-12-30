@@ -44,6 +44,15 @@ export function browserToolDomain(tabId?: string) {
   try { return page ? new URL(page.state.url).origin : "browser: no active tab"; }
   catch { return "browser: local"; }
 }
+function redactMutationUrl(value: string) {
+  try {
+    const url = new URL(value);
+    url.username = "";
+    url.password = "";
+    for (const name of [...url.searchParams.keys()]) if (/(token|secret|password|key|auth|session|code|credential)/i.test(name)) url.searchParams.set(name, "[redacted]");
+    return url.toString().slice(0, 2048);
+  } catch { return value.slice(0, 2048); }
+}
 async function captureMutationSnapshot(page: ActivePage): Promise<MutationSnapshot> {
   const raw = await page.webContents.executeJavaScript(`(() => {
     const readStorage = name => {
@@ -83,7 +92,7 @@ async function captureMutationSnapshot(page: ActivePage): Promise<MutationSnapsh
   })()`);
   const cookies = await page.session.cookies.get({ url: raw.url }).catch(() => []);
   return {
-    url: String(raw.url || ""),
+    url: redactMutationUrl(String(raw.url || "")),
     title: String(raw.title || "").slice(0, 512),
     domHash: createHash("sha256").update(String(raw.html || "")).digest("hex"),
     elementCount: Math.max(0, Number(raw.elementCount) || 0),
