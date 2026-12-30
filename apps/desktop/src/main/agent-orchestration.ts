@@ -74,7 +74,7 @@ export class AgentTaskStore {
     if (!/^[a-f0-9-]{36}$/i.test(taskId)) throw new Error("Invalid task identity.");
     return join(this.directory, taskId + ".jsonl");
   }
-  async create(sessionId: string, runId: string, goal: string): Promise<AgentTaskState> {
+  async create(sessionId: string, runId: string, goal = ""): Promise<AgentTaskState> {
     const now = Date.now();
     const state: AgentTaskState = { version: 1, taskId: runId, sessionId, runId, goal: goal.slice(0, 16000), status: "running", planSteps: [], completedStepIds: [], visitedUrls: [], pendingCheckpoints: [], lastError: null, actionFingerprints: [], createdAt: now, updatedAt: now };
     await this.persist(state);
@@ -135,6 +135,7 @@ export class AgentTaskStore {
         try {
           const value = JSON.parse(lines[index]) as AgentTaskState;
           if (value.version === 1 && value.taskId === taskId && typeof value.runId === "string" && /^[a-f0-9-]{36}$/i.test(value.runId) && typeof value.sessionId === "string" && Array.isArray(value.planSteps) && Array.isArray(value.completedStepIds) && Array.isArray(value.visitedUrls) && Array.isArray(value.pendingCheckpoints) && Array.isArray(value.actionFingerprints)) {
+            value.goal = typeof value.goal === "string" ? value.goal.slice(0, 16000) : "";
             this.states.set(taskId, value);
             return value;
           }
