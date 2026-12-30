@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { consumeCapability, hashArguments, issueCapability, pendingCapabilityCount, revokeCapabilities } from "../src/main/mcp-security.ts";
+import { consumeCapability, hashArguments, issueCapability, pendingCapabilityCount, revokeCapabilities, validateToolArguments } from "../src/main/mcp-security.ts";
 
 function binding(runId = "run-1", now = 1000) {
   return {
