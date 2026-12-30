@@ -26,6 +26,9 @@ function jsonEqual(left: unknown, right: unknown) {
 function safeSchemaPattern(pattern: string) {
   if (pattern.length > 256 || /\\[1-9]|\\k<|\(\?/.test(pattern) || pattern.includes("(") && /[+*{]/.test(pattern)) return false;
   if (/\([^()]*[+*{][^()]*\)[+*{]/.test(pattern) || /\([^()]*\|[^()]*\)[+*{]/.test(pattern)) return false;
+  const structural = pattern.replace(/\[(?:\\.|[^\]])*\]/g, "").replace(/\\./g, "");
+  const unbounded = structural.match(/[+*]|\{\d+,\}/g) ?? [];
+  if (unbounded.length > 1 || unbounded.length && structural.includes("|")) return false;
   for (const match of pattern.matchAll(/\{(\d+)(?:,(\d*))?\}/g)) {
     const minimum = Number(match[1]);
     const maximum = match[2] === undefined ? minimum : match[2] === "" ? Infinity : Number(match[2]);
