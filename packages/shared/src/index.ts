@@ -61,12 +61,30 @@ export type AgentEvent =
   | { type: "tool-result"; callId: string; result: unknown; durationMs: number; error?: string; mutationEvidence?: AgentMutationEvidence; mutationCaptureError?: string }
   | { type: "done" }
   | { type: "error"; message: string };
+export interface AgentTaskInfo {
+  version: 1;
+  taskId: string;
+  sessionId: string;
+  runId: string;
+  status: "running" | "interrupted" | "completed" | "failed" | "cancelled" | "turn-limit";
+  planSteps: Array<{ id: string; tool: string; argsHash: string; status: "planned" | "running" | "completed" | "denied" | "failed"; attempts: number; updatedAt: number }>;
+  completedStepIds: string[];
+  visitedUrls: string[];
+  pendingCheckpoints: Array<{ id: string; stepId: string; kind: "form-submit" | "checkout-payment" | "file-upload" | "delete"; tool: string; target: string; status: "pending" | "approved" | "denied"; createdAt: number }>;
+  lastError: { code: string; message: string; at: number } | null;
+  actionFingerprints: string[];
+  createdAt: number;
+  updatedAt: number;
+}
 export interface AgentAPI {
   send(message: string, sessionId?: string): Promise<string>;
   cancel(sessionId: string): Promise<void>;
   approve(approvalId: string, decision: "once" | "allow" | "deny"): Promise<void>;
   answerHuman(questionId: string, answer: string): Promise<void>;
   replayLast(sessionId: string): Promise<{ runId: string; eventCount: number; truncated: boolean; userMessage: string }>;
+  listTasks(): Promise<AgentTaskInfo[]>;
+  getTask(taskId: string): Promise<AgentTaskInfo | null>;
+  resumeTask(taskId: string): Promise<string>;
   getConfig(): Promise<(Omit<LlmConfig, "apiKey"> & { configured: boolean }) | null>;
   saveConfig(config: LlmConfig): Promise<void>;
   onEvent(callback: (event: AgentEvent) => void): () => void;
