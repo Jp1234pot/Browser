@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { classifyMcpRisk, isDomainDenied, riskRequiresPrompt } from "../src/main/mcp-policy.ts";
+import { classifyMcpRisk, findDeniedOrigin, riskRequiresPrompt } from "../src/main/mcp-policy.ts";
 import { registerMcpApprovalResolveHandler } from "../src/main/mcp-approval-ipc.ts";
 import { stopMcpTransport } from "../src/main/mcp-lifecycle.ts";
 
@@ -20,10 +20,10 @@ test("Playwright code execution and mutating tools require approval by default",
 
 test("domain denylist matches exact hosts and subdomains without suffix confusion", () => {
   const rules = ["blocked.example", "*.private.example"];
-  assert.equal(isDomainDenied("https://blocked.example", rules), true);
-  assert.equal(isDomainDenied("https://sub.private.example:8443", rules), true);
-  assert.equal(isDomainDenied("https://private.example", rules), false);
-  assert.equal(isDomainDenied("https://notblocked.example", rules), false);
+  assert.equal(findDeniedOrigin(["https://blocked.example"], rules), "https://blocked.example");
+  assert.equal(findDeniedOrigin(["https://sub.private.example:8443"], rules), "https://sub.private.example:8443");
+  assert.equal(findDeniedOrigin(["https://private.example"], rules), undefined);
+  assert.equal(findDeniedOrigin(["https://notblocked.example"], rules), undefined);
 });
 
 test("untrusted renderer IPC cannot resolve a pending approval", () => {
