@@ -123,7 +123,7 @@ async function executeApproved(name: string, args: Record<string, unknown>, root
       ? makePageEnvelope(result, "dom", currentUrl(rootId))
       : result;
     emitToolResult(approvalId, safe, undefined, Date.now() - started);
-    return safe;
+    return result;
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     emitToolResult(approvalId, undefined, message, Date.now() - started);
@@ -340,11 +340,12 @@ async function buildMcpServer() {
   register("browser_click", "Click a page element in the isolated Agent tab. Browser requires a separate local approval for every click; submit, payment, upload and delete-like actions are highlighted for explicit review.", z.object({ selector: z.string().min(1).max(2048) }).strict(), false, async args => {
     const rootId = await ensureAgentRoot();
     const action = await inspectNativeBrowserAction(args, getNativeBrowserTabId(rootId));
-    const checkpoint = irreversibleCheckpoint("browser_click", args, [action.label, action.text, action.formAction].join(" "));
+    const checkpoint = action.isFileInput ? "file-upload" : action.isSubmit ? "form-submit" : irreversibleCheckpoint("browser_click", args, [action.label, action.text, action.formAction].join(" "));
     const reason = checkpoint
       ? "Potential " + checkpoint + " action detected. Review the target carefully before allowing this click."
       : "Click the selected page element in the isolated Agent tab. Review the selector and current page before allowing it.";
-    return executeApproved("browser_click", args, rootId, { targetUrl: currentUrl(rootId), reason, risk: checkpoint ? "form" : "write" });
+    const result = await executeApproved("browser_click", args, rootId, { targetUrl: currentUrl(rootId), reason, risk: checkpoint ? "form" : "write" });
+    return { page: makePageEnvelope(result, "dom", currentUrl(rootId)) };
   }, false, true, true);
 
   register("browser_fill", "Fill a text field in the isolated Agent tab. The entered value is redacted from Browser's approval preview; filling does not submit the form.", z.object({
@@ -371,10 +372,11 @@ async function buildMcpServer() {
   }).strict().refine(value => value.action === "create" || Boolean(value.tabId), "tabId is required for switch and close"), false, async args => {
     const rootId = await ensureAgentRoot();
     const url = typeof args.url === "string" ? args.url : undefined;
-    return executeApproved("browser_tabs", args, rootId, {
+    const result = await executeApproved("browser_tabs", args, rootId, {
       targetUrl: url ?? currentUrl(rootId),
       reason: "Change the isolated Browser Agent tab set. Review the requested action before allowing it."
     });
+    return { page: makePageEnvelope(result, "dom", currentUrl(rootId)) };
   }, false, false, true);
 
   register("browser_scroll", "Scroll the isolated Agent tab. This changes the page viewport and requires Browser approval.", z.object({
