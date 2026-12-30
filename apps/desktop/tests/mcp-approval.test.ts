@@ -197,17 +197,20 @@ test("Windows MCP launch uses a Job Object wrapper rather than an unsupervised c
   assert.match(launch.isolation, /network isolation are not provided/);
 });
 
-test("macOS sandbox profile denies network and limits process resources", () => {
+test("macOS sandbox profile restricts filesystem reads and denies network", () => {
   const launch = buildMcpProcessLaunch({
-    platform: "darwin", command: "node", args: ["server.js"], env: { PATH: "/usr/bin" }, proxyPath: "/app/mcp-stdio-proxy.js",
-    executables: { sandboxExec: "/usr/bin/sandbox-exec" }
+    platform: "darwin", command: process.execPath, args: ["server.js"], cwd: process.cwd(), env: { ...process.env, PATH: process.env.PATH ?? "/usr/bin:/bin" }, proxyPath: "/app/mcp-stdio-proxy.js",
+    runtimePaths: [process.execPath], executables: { sandboxExec: "/usr/bin/sandbox-exec" }
   });
   assert.equal(launch.sandboxed, true);
-  assert.ok(launch.args.some(value => value.includes("(deny default)")));
-  assert.ok(launch.args.some(value => value.includes("(allow file-read*)")));
-  assert.ok(launch.args.includes("ulimit -t 120 -n 64 -f 102400; exec \"$@\"" ));
+  const profile = launch.args.find(value => value.includes("(deny default)")) ?? "";
+  assert.match(profile, /\(allow file-read\* \(subpath/);
+  assert.ok(!profile.includes("(allow file-read*) "));
+  assert.ok(profile.includes("(subpath \"" + process.cwd() + "\")"));
+  assert.equal(launch.env.HOME, "/tmp/mcp-home");
+  assert.ok(launch.args.some(value => value.includes("ulimit -n 1024 -f 102400")));
+  assert.ok(!launch.args.some(value => value.includes("ulimit -t")));
 });
-
 
 test("MCP egress policy rejects private, loopback, link-local and reserved addresses", () => {
   for (const address of ["127.0.0.1", "10.1.2.3", "172.16.0.1", "192.168.0.2", "169.254.169.254", "100.64.0.1", "198.18.0.1", "198.51.100.1", "203.0.113.5", "224.0.0.1", "::1", "fc00::1", "fd12::1", "fe80::1", "2001:db8::1", "2001:0::1", "100::1", "::192.168.1.1", "3fff::1"]) {
