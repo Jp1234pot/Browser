@@ -417,7 +417,7 @@ async function runSessionWithCassette(sessionId: string, userMessage: string, ru
       session.messages.push(result.assistantMessage);
       cassette.appendLlmResponse({ turn, message: cassetteModelMessage(result.assistantMessage) });
       await appendTrace(sessionId, runId, trace, { type: "llm-response", turn, responseHash: createHash("sha256").update(JSON.stringify(result.assistantMessage)).digest("hex"), toolCallCount: result.toolCalls.length });
-      if (result.toolCalls.length > MAX_TOOL_CALLS_PER_TURN) throw new Error("Model requested more than 12 tools in one turn");
+      if (result.toolCalls.length > MAX_TOOL_CALLS_PER_TURN) throw new Error("Model requested more than " + MAX_TOOL_CALLS_PER_TURN + " tools in one turn");
       if (!result.toolCalls.length) {
         await getTaskStore().update(taskId, state => { state.status = "completed"; state.pendingCheckpoints = []; });
         await appendTrace(sessionId, runId, trace, { type: "run-end", status: "completed" });
