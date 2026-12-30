@@ -1,5 +1,6 @@
 import { app, ipcMain } from "electron";
 import { randomUUID } from "node:crypto";
+import { execFileSync } from "node:child_process";
 import { consumeCapability, hashArguments, issueCapability, validateToolArguments } from "./mcp-security";
 import { chmod, mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
@@ -10,6 +11,7 @@ import { isMcpToolEnabled, setMcpToolEnabled } from "./store";
 import { getActiveBrowserPageUrl } from "./browser-tools";
 import { classifyMcpRisk, findDeniedOrigin, matchesDomain, riskRequiresPrompt, withPlaywrightSafetyArgs, isUnsafeMcpIpLiteral } from "./mcp-policy";
 import { stopMcpTransport } from "./mcp-lifecycle";
+import { buildMcpProcessLaunch, findExecutable } from "./mcp-process";
 import { registerMcpApprovalResolveHandler } from "./mcp-approval-ipc";
 
 type Transport = StdioClientTransport | StreamableHTTPClientTransport;
@@ -19,7 +21,7 @@ const toolCalls = new Map<string, AbortController>();
 const childPids = new Map<string, number>();
 process.on("exit", () => {
   const pids = new Set([...childPids.values(), ...[...entries.values()].map(entry => entry.transport instanceof StdioClientTransport ? entry.transport.pid : null).filter((pid): pid is number => typeof pid === "number")]);
-  for (const pid of pids) { try { process.kill(pid, "SIGKILL"); } catch {} }
+  for (const pid of pids) { try { process.kill(pid, "SIGTERM"); } catch {} }
 });
 let configPath = "";
 let surfaces: () => Electron.WebContents[] = () => [];
@@ -226,7 +228,22 @@ function makeTransport(config: McpServerConfig): Transport {
       if (/(TOKEN|KEY|SECRET|PASSWORD|CREDENTIAL|AUTH)/i.test(key) && !value.startsWith("$ENV:")) throw new Error("Use an $ENV:NAME reference for secret variable " + key);
       env[key] = resolveEnvValue(value, key);
     }
-    return new StdioClientTransport({ command: config.command, args: withPlaywrightSafetyArgs(config.command, config.args ?? []), cwd: config.cwd || undefined, env });
+    const executables = {
+      bwrap: findExecutable("bwrap", env, process.platform),
+      prlimit: findExecutable("prlimit", env, process.platform),
+      sandboxExec: findExecutable("sandbox-exec", env, process.platform)
+    };
+    const launch = buildMcpProcessLaunch({
+      platform: process.platform,
+      command: config.command,
+      args: withPlaywrightSafetyArgs(config.command, config.args ?? []),
+      cwd: config.cwd || undefined,
+      env,
+      proxyPath: join(__dirname, "mcp-stdio-proxy.js"),
+      allowUnsandboxed: process.env.BROWSER_MCP_ALLOW_UNSANDBOXED_STDIO === "1",
+      executables
+    });
+    return new StdioClientTransport({ command: launch.command, args: launch.args, cwd: launch.cwd, env: launch.env });
   }
   if (!config.url) throw new Error("HTTP URL is required");
   const url = new URL(config.url);
@@ -260,7 +277,11 @@ async function close(entry: Entry) {
   await stopMcpTransport(
     pid,
     client ? () => timeout(client.close(), 4000, "MCP shutdown") : undefined,
-    (childPid, signal) => process.kill(childPid, signal),
+    (childPid, signal) => {
+      if (process.platform === "win32") {
+        execFileSync("taskkill", ["/PID", String(childPid), "/T", ...(signal === "SIGKILL" ? ["/F"] : [])], { stdio: "ignore", windowsHide: true });
+      } else process.kill(childPid, signal);
+    },
     ms => new Promise(resolve => setTimeout(resolve, ms)),
     childPid => {
       try { process.kill(childPid, 0); return true; }
