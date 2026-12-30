@@ -7,7 +7,7 @@ import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 import { IPC, McpApprovalRequest, McpPrimitive, McpRiskKind, McpServerConfig, McpServerState, McpServerStatus, McpToolSummary } from "@browser/shared";
 import { isMcpToolEnabled, setMcpToolEnabled } from "./store";
 import { getActiveBrowserPageUrl } from "./browser-tools";
-import { classifyMcpRisk, isDomainDenied, matchesDomain, riskRequiresPrompt } from "./mcp-policy";
+import { classifyMcpRisk, findDeniedOrigin, matchesDomain, riskRequiresPrompt } from "./mcp-policy";
 import { stopMcpTransport } from "./mcp-lifecycle";
 import { registerMcpApprovalResolveHandler } from "./mcp-approval-ipc";
 
@@ -130,7 +130,7 @@ async function authorizeMcpCall(entry: Entry, name: string, args: Record<string,
   const risk = classifyRisk(name, primitive.annotations);
   const denied = domainRules("BROWSER_MCP_DOMAIN_DENYLIST");
   const allowed = domainRules("BROWSER_MCP_DOMAIN_ALLOWLIST");
-  if (targetOrigins.some(origin => isDomainDenied(origin, denied))) throw new McpToolCallError("MCP_DOMAIN_BLOCKED", "A target domain is blocked by the MCP domain denylist.");
+  if (findDeniedOrigin(targetOrigins, denied)) throw new McpToolCallError("MCP_DOMAIN_BLOCKED", "A target domain is blocked by the MCP domain denylist.");
   const outsideAllowlist = Boolean(allowed.length && (!targetOrigins.length || targetOrigins.some(origin => !allowed.some(rule => matchesDomain(origin, rule)))));
   const mustPrompt = riskRequiresPrompt(risk) || outsideAllowlist;
   if (!mustPrompt) return;
