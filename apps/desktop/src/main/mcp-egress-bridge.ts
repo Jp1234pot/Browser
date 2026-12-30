@@ -19,7 +19,9 @@ server.listen(0, "127.0.0.1", () => {
   const address = server.address();
   if (!address || typeof address === "string") process.exit(70);
   const port = address.port;
-  const child = spawn(command, args, {
+  const isPlaywright = /(?:@playwright\\/mcp|playwright-mcp)/i.test([command, ...args].join(" "));
+  const childArgs = isPlaywright && !args.some(value => value.startsWith("--proxy-server")) ? [...args, "--proxy-server=http://127.0.0.1:" + port] : args;
+  const child = spawn(command, childArgs, {
     cwd: process.cwd(),
     env: { ...Object.fromEntries(Object.entries(process.env).filter(([key]) => key !== "ELECTRON_RUN_AS_NODE")), HTTP_PROXY: "http://127.0.0.1:" + port, HTTPS_PROXY: "http://127.0.0.1:" + port, http_proxy: "http://127.0.0.1:" + port, https_proxy: "http://127.0.0.1:" + port, NO_PROXY: "", no_proxy: "" },
     stdio: ["pipe", "pipe", "pipe"],
