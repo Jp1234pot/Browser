@@ -46,6 +46,7 @@ export interface AgentAPI {
   onEvent(callback: (event: AgentEvent) => void): () => void;
 }
 export interface BrowserAPI {
+  chrome: { setExpanded(expanded: boolean): Promise<void>; };
   tabs: {
     list(): Promise<BrowserTab[]>; create(options?: CreateTabOptions): Promise<BrowserTab>;
     activate(tabId: TabId): Promise<void>; close(tabId: TabId): Promise<void>;
@@ -72,7 +73,7 @@ export interface BrowserAPI {
 export const IPC = {
   tabsList: "tabs:list", tabsCreate: "tabs:create", tabsActivate: "tabs:activate", tabsClose: "tabs:close",
   tabsNavigate: "tabs:navigate", tabsBack: "tabs:back", tabsForward: "tabs:forward", tabsReload: "tabs:reload",
-  tabsChanged: "tabs:changed", tabsClosedList: "tabs:closed-list", tabsReopenClosed: "tabs:reopen-closed",
+  chromeSetExpanded: "chrome:set-expanded", tabsChanged: "tabs:changed", tabsClosedList: "tabs:closed-list", tabsReopenClosed: "tabs:reopen-closed",
   historyList: "history:list", historyAutocomplete: "history:autocomplete",
   bookmarksList: "bookmarks:list", bookmarksAdd: "bookmarks:add", bookmarksRemove: "bookmarks:remove",
   mcpList: "mcp:list", mcpAdd: "mcp:add", mcpRemove: "mcp:remove",
