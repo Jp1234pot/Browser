@@ -61,7 +61,7 @@ export function buildMcpProcessLaunch(input: {
       return {
         command: process.execPath,
         args: [proxyPath, sandboxExec, "-p", profile, "/bin/sh", "-c", "ulimit -t 120 -n 64 -f 102400; exec \"$@\"", "mcp-sandbox", command, ...args],
-        env: proxyEnv,
+        env: { ...proxyEnv, HOME: "/tmp", TMPDIR: "/tmp" },
         cwd,
         sandboxed: true,
         isolation: "sandbox-exec: read-only filesystem, temporary-directory writes, network denied, CPU/file-size/file-descriptor limits"
