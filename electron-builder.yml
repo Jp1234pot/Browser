@@ -7,6 +7,7 @@ files:
   - apps/desktop/package.json
   - apps/desktop/dist-electron/**/*
   - apps/desktop/dist/renderer/**/*
+  - apps/desktop/dist-chatgpt/**/*
   - packages/shared/package.json
   - packages/shared/dist/**/*
   - "!**/*.map"

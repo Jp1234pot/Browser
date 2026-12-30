@@ -1,6 +1,7 @@
 node_modules
 dist
 dist-electron
+apps/desktop/dist-chatgpt
 .DS_Store
 *.log
 .env

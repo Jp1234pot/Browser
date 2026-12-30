@@ -14,7 +14,7 @@
     "test": "npm run build --workspace @browser/shared && node --experimental-strip-types --test apps/desktop/tests/*.test.ts"
   },
   "devDependencies": {
-    "typescript": "^5.8.3",
+    "typescript": "^6.0.3",
     "electron": "^45.0.0",
     "electron-builder": "^26.0.0",
     "@types/sql.js": "^1.4.9"
@@ -25,7 +25,11 @@
     "@modelcontextprotocol/client": "^2.6.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
-    "sql.js": "^1.13.0"
+    "sql.js": "^1.13.0",
+    "@modelcontextprotocol/server": "^2.6.0",
+    "@modelcontextprotocol/node": "^2.1.3",
+    "@modelcontextprotocol/ext-apps": "^2.2.0",
+    "zod": "^4.2.0"
   },
   "overrides": {
     "@electron/rebuild": {

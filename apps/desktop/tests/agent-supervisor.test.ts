@@ -66,7 +66,7 @@ test("supervisor enforces a hard wall-clock deadline", async () => {
   const lease = supervisor.start("session-a", "run-a");
   await delay(35);
   assert.equal(lease.signal.aborted, true);
-  assert.throws(() => lease.check(), /wall-clock budget/);
+  assert.throws(() => lease.check(), /active-time budget/);
   lease.finish();
 });
 
@@ -76,4 +76,19 @@ test("supervisor validates identities and capacity", () => {
   const first = supervisor.start("first", "run-first");
   assert.throws(() => supervisor.start("second", "run-second"), /active agent run limit/);
   first.finish();
+});
+
+test("approval pauses do not consume the active run deadline", async () => {
+  const supervisor = new AgentRunSupervisor({ deadlineMs: 100, maxActiveRuns: 1, maxToolCalls: 2, maxToolOutputChars: 1000, maxAssistantChars: 1000 });
+  const lease = supervisor.start("session", "run");
+  const deadlineBeforePause = lease.deadlineAt;
+  lease.pauseDeadline();
+  await delay(140);
+  assert.equal(lease.signal.aborted, false);
+  lease.resumeDeadline();
+  assert.ok(lease.deadlineAt >= deadlineBeforePause + 130);
+  await delay(25);
+  assert.equal(lease.signal.aborted, false);
+  lease.finish();
+  assert.equal(supervisor.activeCount, 0);
 });

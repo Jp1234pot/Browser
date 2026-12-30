@@ -1,5 +1,5 @@
 import { FormEvent, useEffect, useMemo, useState } from "react";
-import type { McpServerState, McpTransportKind } from "@browser/shared";
+import type { ChatGPTMcpStatus, McpServerState, McpTransportKind } from "@browser/shared";
 
 const initial = { name: "", transport: "stdio" as McpTransportKind, command: "", args: "", cwd: "", env: "", url: "", bearerTokenEnv: "", headers: "" };
 function safeMcpPreview(value: unknown, key = "", depth = 0): unknown {
@@ -34,13 +34,22 @@ export default function McpManager({ onToolResult }: { onToolResult?: (requestId
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [activeRequest, setActiveRequest] = useState("");
+  const [chatgptStatus, setChatgptStatus] = useState<ChatGPTMcpStatus | null>(null);
+  const [chatgptBusy, setChatgptBusy] = useState(false);
   const current = servers.find(server => server.id === selected) ?? servers[0];
   const tools = useMemo(() => current?.primitives.filter(item => item.kind === "tool" && item.enabled === true) ?? [], [current]);
   useEffect(() => {
     void window.browser.mcp.list().then(setServers).catch(reason => setError(String(reason)));
+    void window.browser.chatgpt.status().then(setChatgptStatus).catch(reason => setError(String(reason)));
     return window.browser.mcp.onChanged(setServers);
   }, []);
   useEffect(() => { setToolName(tools[0]?.name ?? ""); }, [current?.id, tools.length]);
+  async function toggleChatGPT() {
+    setChatgptBusy(true); setError("");
+    try { setChatgptStatus(await (chatgptStatus?.running ? window.browser.chatgpt.stop() : window.browser.chatgpt.start())); }
+    catch (reason) { setError(String(reason)); }
+    finally { setChatgptBusy(false); }
+  }
   async function run(action: () => Promise<McpServerState[]>) {
     setBusy(true); setError("");
     try { setServers(await action()); } catch (reason) { setError(String(reason)); }
@@ -76,6 +85,13 @@ export default function McpManager({ onToolResult }: { onToolResult?: (requestId
   }
   return <section className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto">
     <div className="flex items-center justify-between"><h2 className="text-sm font-semibold">MCP MANAGER</h2><span className="text-xs text-slate-400">{servers.length} servers</span></div>
+    <article className="space-y-2 rounded-xl border border-indigo-700/50 bg-indigo-950/20 p-3">
+      <div className="flex items-center justify-between gap-2"><h3 className="text-sm font-semibold">ChatGPT integration</h3><span className="text-[10px] text-slate-400">{chatgptStatus?.running ? "Local bridge running" : "Stopped"}</span></div>
+      <p className="text-[11px] leading-4 text-slate-400">Exposes Browser research and isolated automation through MCP Apps. The endpoint binds to 127.0.0.1 only and rejects public hosts, DNS-rebinding hosts and untrusted browser origins.</p>
+      {chatgptStatus?.url && <code className="block break-all rounded bg-black/30 p-2 text-[10px]">{chatgptStatus.url}</code>}
+      <button type="button" disabled={chatgptBusy} onClick={() => void toggleChatGPT()} className="w-full rounded-lg bg-indigo-500 px-3 py-2 text-xs disabled:opacity-50">{chatgptBusy ? "Working…" : chatgptStatus?.running ? "Stop local bridge" : "Start local bridge"}</button>
+      <p className="text-[10px] leading-4 text-amber-200">{chatgptStatus?.warning ?? "ChatGPT cannot reach loopback directly. Use its Secure MCP Tunnel (if available), not a public tunnel. Other remote hosting needs authenticated HTTPS."}</p>
+    </article>
     <form onSubmit={add} className="space-y-2 rounded-xl border border-slate-700 bg-slate-800/70 p-3">
       <p className="text-xs font-medium">Add server</p>
       <input required value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} placeholder="Server name" className="field" />

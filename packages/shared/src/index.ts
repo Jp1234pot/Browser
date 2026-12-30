@@ -32,6 +32,8 @@ export interface McpApprovalRequest {
   targetOrigin?: string; targetUrl?: string; argumentsPreview: string; reason: string;
   allowSession: boolean; expiresAt: number;
 }
+export type ChatGPTApprovalDecision = "allow" | "deny";
+export interface ChatGPTMcpStatus { running: boolean; url: string | null; port: number | null; scope: "loopback-only"; remoteReady: boolean; toolCount: number; warning: string; }
 export interface McpToolSummary { serverId: string; name: string; enabled: boolean; risk: McpRiskKind; description?: string; }
 export interface McpServerStatus { id: string; name: string; status: McpConnectionStatus; enabled: boolean; error?: string; }
 export type LlmProvider = "openai-compatible" | "anthropic";
@@ -56,7 +58,7 @@ export type AgentEvent =
   | { type: "token"; text: string }
   | { type: "status"; message: string }
   | { type: "tool-start"; call: AgentToolCall; domain: string }
-  | { type: "approval"; approvalId: string; call: AgentToolCall; domain: string; reason: string }
+  | { type: "approval"; approvalId: string; call: AgentToolCall; domain: string; reason: string; request?: McpApprovalRequest }
   | { type: "human-question"; questionId: string; callId: string; question: string }
   | { type: "tool-result"; callId: string; result: unknown; durationMs: number; error?: string; mutationEvidence?: AgentMutationEvidence; mutationCaptureError?: string }
   | { type: "done" }
@@ -102,6 +104,7 @@ export interface BrowserAPI {
   history: { list(query?: string, limit?: number): Promise<HistoryEntry[]>; autocomplete(query: string, limit?: number): Promise<AddressSuggestion[]>; };
   bookmarks: { list(): Promise<Bookmark[]>; add(url: string, title: string): Promise<Bookmark>; remove(id: string): Promise<void>; };
   agent: AgentAPI;
+  chatgpt: { status(): Promise<ChatGPTMcpStatus>; start(): Promise<ChatGPTMcpStatus>; stop(): Promise<ChatGPTMcpStatus>; resolveApproval(approvalId: string, decision: ChatGPTApprovalDecision): Promise<void>; };
   mcp: {
     list(): Promise<McpServerState[]>;
     add(config: Omit<McpServerConfig, "id">): Promise<McpServerState[]>;
@@ -125,6 +128,7 @@ export const IPC = {
   chromeSetExpanded: "chrome:set-expanded", tabsChanged: "tabs:changed", tabsClosedList: "tabs:closed-list", tabsReopenClosed: "tabs:reopen-closed",
   historyList: "history:list", historyAutocomplete: "history:autocomplete",
   bookmarksList: "bookmarks:list", bookmarksAdd: "bookmarks:add", bookmarksRemove: "bookmarks:remove",
+  chatgptStatus: "chatgpt:status", chatgptStart: "chatgpt:start", chatgptStop: "chatgpt:stop", chatgptApprovalResolve: "chatgpt:approval-resolve",
   mcpList: "mcp:list", mcpAdd: "mcp:add", mcpRemove: "mcp:remove",
   mcpSetEnabled: "mcp:set-enabled", mcpSetToolEnabled: "mcp:set-tool-enabled", mcpReconnect: "mcp:reconnect", mcpCallTool: "mcp:call-tool", mcpCancelTool: "mcp:cancel-tool", mcpApprovalRequest: "mcp:approval-request", mcpApprovalResolve: "mcp:approval-resolve", mcpListTools: "mcp:list-tools", mcpServerStatus: "mcp:server-status", agentSend: "agent:send", agentCancel: "agent:cancel", agentApprove: "agent:approve", agentAnswerHuman: "agent:answer-human", agentReplayLast: "agent:replay-last", agentGetConfig: "agent:get-config", agentSaveConfig: "agent:save-config", agentEvent: "agent:event", mcpChanged: "mcp:changed"
 } as const;
