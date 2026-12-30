@@ -28,7 +28,7 @@ test("domain denylist matches exact hosts and subdomains without suffix confusio
 
 test("untrusted renderer IPC cannot resolve a pending approval", () => {
   let handler: ((event: unknown, id: unknown, decision: unknown) => void) | undefined;
-  const ipc = { handle: (_channel: string, listener: typeof handler extends infer T ? NonNullable<T> : never) => { handler = listener; } };
+  const ipc = { handle: (_channel: string, listener: (event: unknown, id: unknown, decision: unknown) => void) => { handler = listener; } };
   let resolved = "";
   const pending = new Map([["real-approval", { resolve: (decision: "once" | "allow" | "deny") => { resolved = decision; } }]]);
   registerMcpApprovalResolveHandler(ipc, event => {
