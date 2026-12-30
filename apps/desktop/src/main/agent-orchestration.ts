@@ -43,7 +43,7 @@ export function classifyAgentFailure(error: unknown): AgentFailureClass {
   const value = error && typeof error === "object" ? error as { code?: unknown; message?: unknown } : {};
   const code = typeof value.code === "string" ? value.code.toUpperCase() : "";
   const message = String(value.message ?? error ?? "").toLowerCase();
-  if (PERMANENT_CODES.has(code) || /\b(403|404)\b/.test(message) || /schema (violation|invalid)|capability (denied|invalid)|permission denied|forbidden/.test(message)) return "permanent";
+  if (PERMANENT_CODES.has(code) || /\b(401|403|404)\b/.test(message) || /schema (violation|invalid)|capability (denied|invalid)|permission denied|forbidden|unauthorized|authentication failed/.test(message)) return "permanent";
   if (RETRYABLE_CODES.has(code) || /timeout|timed out|stale|detached from dom|temporar(y|ily) unavailable|network (blip|changed|error)|econnreset|eai_again/.test(message)) return "transient";
   return "unknown";
 }
