@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from "electron";
-import { AddressSuggestion, AgentAPI, AgentEvent, Bookmark, BrowserAPI, BrowserTab, ClosedTab, CreateTabOptions, HistoryEntry, IPC, McpServerState, McpToolCallResult, TabId } from "@browser/shared";
+import { AddressSuggestion, AgentAPI, AgentEvent, Bookmark, BrowserAPI, BrowserTab, ClosedTab, CreateTabOptions, HistoryEntry, IPC, McpApprovalDecision, McpApprovalRequest, McpServerState, McpServerStatus, McpToolCallResult, McpToolSummary, TabId } from "@browser/shared";
 const agent: AgentAPI = {
   send: (message, sessionId) => ipcRenderer.invoke(IPC.agentSend, message, sessionId) as Promise<string>,
   cancel: sessionId => ipcRenderer.invoke(IPC.agentCancel, sessionId),
@@ -45,7 +45,14 @@ const api: BrowserAPI = {
     reconnect: id => ipcRenderer.invoke(IPC.mcpReconnect, id) as Promise<McpServerState[]>,
     callTool: (id, name, args, requestId) => ipcRenderer.invoke(IPC.mcpCallTool, id, name, args, requestId) as Promise<McpToolCallResult>,
     cancelToolCall: requestId => ipcRenderer.invoke(IPC.mcpCancelTool, requestId),
-    approve: (approvalId, decision) => ipcRenderer.invoke(IPC.mcpApprove, approvalId, decision),
+    resolveApproval: (approvalId, decision: McpApprovalDecision) => ipcRenderer.invoke(IPC.mcpApprovalResolve, approvalId, decision),
+    listTools: (serverId?: string) => ipcRenderer.invoke(IPC.mcpListTools, serverId) as Promise<McpToolSummary[]>,
+    serverStatus: () => ipcRenderer.invoke(IPC.mcpServerStatus) as Promise<McpServerStatus[]>,
+    onApprovalRequest(callback: (request: McpApprovalRequest) => void) {
+      const listener = (_event: Electron.IpcRendererEvent, request: McpApprovalRequest) => callback(request);
+      ipcRenderer.on(IPC.mcpApprovalRequest, listener);
+      return () => ipcRenderer.removeListener(IPC.mcpApprovalRequest, listener);
+    },
     onChanged(callback) {
       const listener = (_event: Electron.IpcRendererEvent, servers: McpServerState[]) => callback(servers);
       ipcRenderer.on(IPC.mcpChanged, listener);
