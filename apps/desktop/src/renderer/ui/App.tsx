@@ -62,6 +62,7 @@ function ChromeSurface() {
       <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
         {tabs.map(tab => <div key={tab.id} className={`group flex min-w-28 max-w-52 items-center gap-2 rounded-t-lg px-3 py-2 text-sm ${tab.active ? "bg-slate-700" : "bg-slate-800 hover:bg-slate-700"}`}>
           <button className="min-w-0 flex-1 truncate text-left" onClick={() => void window.browser.tabs.activate(tab.id)} title={tab.title}>{tab.loading ? "◌ " : ""}{tab.title}</button>
+          {tab.agent && <span className="rounded bg-indigo-500/20 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-indigo-200">Agent</span>}
           <button className="text-slate-400 hover:text-white" aria-label={"Close " + tab.title} onClick={() => void window.browser.tabs.close(tab.id)}>×</button>
         </div>)}
       </div>
