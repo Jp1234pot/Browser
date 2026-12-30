@@ -334,13 +334,29 @@ export async function callMcpTool(serverId: string, name: string, args: Record<s
     if (signal?.aborted) throw new McpToolCallError("MCP_CALL_CANCELLED", "The MCP tool call was cancelled.");
     if (entry.state.status !== "connected" || entry.client !== client) throw new McpToolCallError("MCP_SERVER_CHANGED", "The MCP server changed while approval was pending. Request the action again.");
     if (!isMcpToolEnabled(serverId, name)) throw new McpToolCallError("MCP_CONSENT_REVOKED", "MCP tool consent changed before dispatch.");
-    const result = await timeout(client.callTool({ name, arguments: args }, { signal }), CALL_TIMEOUT, "MCP tool call");
-    if (JSON.stringify(result).length > 1000000) throw new McpToolCallError("MCP_RESULT_TOO_LARGE", "MCP tool result exceeds the 1 MB limit.");
-    return redactMcpValue(result, entry.config);
+    const controller = new AbortController();
+    const abort = () => controller.abort(signal?.reason ?? "Cancelled");
+    signal?.addEventListener("abort", abort, { once: true });
+    if (signal?.aborted) abort();
+    const timer = setTimeout(() => controller.abort("MCP tool call timed out"), CALL_TIMEOUT);
+    try {
+      const result = await client.callTool({ name, arguments: args }, { signal: controller.signal });
+      if (JSON.stringify(result).length > 1000000) throw new McpToolCallError("MCP_RESULT_TOO_LARGE", "MCP tool result exceeds the 1 MB limit.");
+      return redactMcpValue(result, entry.config);
+    } catch (error) {
+      if (error instanceof McpToolCallError) throw error;
+      if (controller.signal.aborted) {
+        const timedOut = String(controller.signal.reason).toLowerCase().includes("timed out");
+        throw new McpToolCallError(timedOut ? "MCP_TOOL_TIMEOUT" : "MCP_CALL_CANCELLED", timedOut ? "MCP tool call timed out." : "MCP tool call was cancelled.");
+      }
+      throw new McpToolCallError("MCP_TOOL_FAILED", errorText(error, configSecrets(entry.config)));
+    } finally {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", abort);
+    }
   } catch (error) {
     if (error instanceof McpToolCallError) throw error;
-    const timedOut = error instanceof Error && /timed out/i.test(error.message);
-    throw new McpToolCallError(signal?.aborted ? "MCP_CALL_CANCELLED" : timedOut ? "MCP_TOOL_TIMEOUT" : "MCP_TOOL_FAILED", errorText(error, configSecrets(entry.config)));
+    throw new McpToolCallError(signal?.aborted ? "MCP_CALL_CANCELLED" : "MCP_TOOL_FAILED", errorText(error, configSecrets(entry.config)));
   }
 }
 export function getMcpTool(serverId: string, name: string) {
