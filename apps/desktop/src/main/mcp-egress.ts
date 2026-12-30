@@ -140,7 +140,7 @@ async function handle(socket: Socket, allowlist: string[]) {
     socket.setTimeout(0);
     remote.setTimeout(0);
     if (isConnect) {
-      socket.write("HTTP/1.1 200 Connection Established\\r\\n\\r\\n");
+      socket.write("HTTP/1.1 200 Connection Established\r\n\r\n");
       let handshake = Buffer.alloc(0);
       const onHandshake = (chunk: Buffer) => {
         handshake = Buffer.concat([handshake, chunk]);
