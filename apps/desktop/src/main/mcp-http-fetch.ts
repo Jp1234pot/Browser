@@ -2,11 +2,11 @@ import { lookup } from "node:dns/promises";
 import { request as httpRequest } from "node:http";
 import { request as httpsRequest } from "node:https";
 import { isIP } from "node:net";
-import { Readable } from "node:stream";
 import { checkServerIdentity } from "node:tls";
 import { isPublicEgressAddress } from "./mcp-egress.ts";
 
 const MAX_REQUEST_BYTES = 1024 * 1024;
+const MAX_RESPONSE_BYTES = 1024 * 1024;
 const REQUEST_TIMEOUT = 30000;
 
 function normalizedHost(value: string) {
@@ -41,6 +41,30 @@ function responseHeaders(headers: Record<string, string | string[] | number | un
     for (const item of Array.isArray(value) ? value : [String(value)]) result.append(name, item);
   }
   return result;
+}
+
+function boundedResponseStream(incoming: import("node:http").IncomingMessage) {
+  let total = 0;
+  let failed = false;
+  return new ReadableStream<Uint8Array>({
+    start(controller) {
+      incoming.on("data", (chunk: Buffer) => {
+        if (failed) return;
+        total += chunk.byteLength;
+        if (total > MAX_RESPONSE_BYTES) {
+          failed = true;
+          incoming.destroy();
+          controller.error(new TypeError("MCP HTTP response exceeds the 1 MB limit."));
+          return;
+        }
+        controller.enqueue(new Uint8Array(chunk));
+      });
+      incoming.once("end", () => { if (!failed) controller.close(); });
+      incoming.once("aborted", () => { if (!failed) { failed = true; controller.error(new TypeError("MCP HTTP response ended before completion.")); } });
+      incoming.once("error", error => { if (!failed) { failed = true; controller.error(error); } });
+    },
+    cancel() { incoming.destroy(); }
+  });
 }
 
 export function createPinnedMcpFetch(endpoint: URL): typeof fetch {
@@ -81,7 +105,13 @@ export function createPinnedMcpFetch(endpoint: URL): typeof fetch {
           return;
         }
         const status = incoming.statusCode ?? 502;
-        const stream = status === 204 || status === 304 ? null : Readable.toWeb(incoming) as unknown as ReadableStream<Uint8Array>;
+        const declaredResponseLength = Number(incoming.headers["content-length"] ?? 0);
+        if (declaredResponseLength > MAX_RESPONSE_BYTES) {
+          incoming.destroy();
+          reject(new TypeError("MCP HTTP response exceeds the 1 MB limit."));
+          return;
+        }
+        const stream = status === 204 || status === 304 ? null : boundedResponseStream(incoming);
         resolve(new Response(stream, { status, statusText: incoming.statusMessage, headers: responseHeaders(incoming.headers) }));
       });
       outgoing.setTimeout(REQUEST_TIMEOUT, () => outgoing.destroy(new Error("MCP HTTP request timed out.")));
