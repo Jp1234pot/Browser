@@ -22,7 +22,7 @@ test("Linux MCP sandbox masks home, blocks direct egress, and routes proxy reque
   skip: process.platform !== "linux" || !existsSync(proxyPath) || !existsSync(bridgePath) || !linuxTools.bwrap || !linuxTools.prlimit || !linuxTools.ip,
   timeout: 25000
 }, async context => {
-  const namespaceProbe = spawnSync(linuxTools.bwrap!, ["--unshare-user", "--unshare-pid", "--unshare-net", "--cap-add", "CAP_NET_ADMIN", "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--", "/bin/sh", "-c", linuxTools.ip + " link set lo up"], { encoding: "utf8" });
+  const namespaceProbe = spawnSync(linuxTools.bwrap!, ["--unshare-user", "--unshare-pid", "--unshare-net", "--unshare-ipc", "--unshare-uts", "--cap-add", "CAP_NET_ADMIN", "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--", "/bin/sh", "-c", linuxTools.ip + " link set lo up"], { encoding: "utf8" });
   if (namespaceProbe.status !== 0 && /Creating new namespace failed: Resource temporarily unavailable/.test(namespaceProbe.stderr)) {
     context.skip("CI runner kernel does not permit unprivileged user/PID/network namespaces");
     return;
