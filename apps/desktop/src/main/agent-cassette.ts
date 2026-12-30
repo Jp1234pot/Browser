@@ -69,6 +69,12 @@ export class AgentCassette {
     return this.records.filter(record => record.payload.kind === "event").map(record => structuredClone((record.payload as Extract<CassettePayload, { kind: "event" }>).event));
   }
 
+  userInput() {
+    return this.records.find(record => record.payload.kind === "user-input")?.payload.kind === "user-input"
+      ? (this.records.find(record => record.payload.kind === "user-input")!.payload as Extract<CassettePayload, { kind: "user-input" }>).message
+      : "";
+  }
+
   serialize() {
     return JSON.stringify({ version: 1, sessionId: this.sessionId, runId: this.runId, records: this.records, head: this.head, truncated: this.truncated });
   }
