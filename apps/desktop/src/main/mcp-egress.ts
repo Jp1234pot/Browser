@@ -39,6 +39,8 @@ function reject(socket: Socket, status: number, message: string) {
   socket.end("HTTP/1.1 " + status + " " + message + "\r\nConnection: close\r\nContent-Length: 0\r\n\r\n");
 }
 async function handle(socket: Socket, allowlist: string[]) {
+  let upstream: Socket | undefined;
+  socket.once("close", () => upstream?.destroy());
   socket.on("error", () => socket.destroy());
   socket.setTimeout(15000, () => socket.destroy());
   let buffer = Buffer.alloc(0);
@@ -68,23 +70,24 @@ async function handle(socket: Socket, allowlist: string[]) {
     })();
     if (target.port !== 80 && target.port !== 443) throw new Error("Egress is restricted to TCP ports 80 and 443");
     const resolved = await resolvePublic(target.host, allowlist);
-    const upstream = netConnect({ host: resolved.address, port: target.port });
-    upstream.on("error", () => socket.destroy());
-    await new Promise<void>((resolve, rejectPromise) => { upstream.once("connect", resolve); upstream.once("error", rejectPromise); });
+    const remote = netConnect({ host: resolved.address, port: target.port });
+    upstream = remote;
+    remote.on("error", () => socket.destroy());
+    await new Promise<void>((resolve, rejectPromise) => { remote.once("connect", resolve); remote.once("error", rejectPromise); });
+    if (socket.destroyed) { remote.destroy(); return; }
     if (isConnect) {
       socket.write("HTTP/1.1 200 Connection Established\r\n\r\n");
-      if (rest.length) upstream.write(rest);
-      socket.pipe(upstream); upstream.pipe(socket);
+      if (rest.length) remote.write(rest);
+      socket.pipe(remote); remote.pipe(socket);
     } else {
       const requestLines = lines.slice(1).filter(Boolean).filter(line => !/^(?:proxy-authorization|proxy-connection|host):/i.test(line));
       const hostHeader = "Host: " + target.host + (target.port === 80 ? "" : ":" + target.port);
       const output = [match[1] + " " + (target.path ?? "/") + " HTTP/1.1", hostHeader, ...requestLines, "", ""].join("\r\n");
-      upstream.write(output);
-      if (rest.length) upstream.write(rest);
-      socket.pipe(upstream); upstream.pipe(socket);
+      remote.write(output);
+      if (rest.length) remote.write(rest);
+      socket.pipe(remote); remote.pipe(socket);
     }
-    socket.once("close", () => upstream.destroy());
-    upstream.once("close", () => socket.destroy());
+    remote.once("close", () => socket.destroy());
   } catch (error) {
     if (!socket.destroyed) reject(socket, 403, error instanceof Error ? error.message : "Forbidden");
   }
@@ -99,6 +102,7 @@ export class McpEgressBroker {
     await mkdir(dirname(this.socketPath), { recursive: true });
     await unlink(this.socketPath).catch(() => undefined);
     this.server = createServer(socket => {
+      if (this.sockets.size >= 128) { socket.destroy(); return; }
       this.sockets.add(socket);
       socket.once("close", () => this.sockets.delete(socket));
       void handle(socket, this.allowlist);
