@@ -21,7 +21,7 @@ server.listen(0, "127.0.0.1", () => {
   const port = address.port;
   const child = spawn(command, args, {
     cwd: process.cwd(),
-    env: { ...process.env, HTTP_PROXY: "http://127.0.0.1:" + port, HTTPS_PROXY: "http://127.0.0.1:" + port, http_proxy: "http://127.0.0.1:" + port, https_proxy: "http://127.0.0.1:" + port, NO_PROXY: "", no_proxy: "" },
+    env: { ...Object.fromEntries(Object.entries(process.env).filter(([key]) => key !== "ELECTRON_RUN_AS_NODE")), HTTP_PROXY: "http://127.0.0.1:" + port, HTTPS_PROXY: "http://127.0.0.1:" + port, http_proxy: "http://127.0.0.1:" + port, https_proxy: "http://127.0.0.1:" + port, NO_PROXY: "", no_proxy: "" },
     stdio: ["pipe", "pipe", "pipe"],
     detached: true
   });
