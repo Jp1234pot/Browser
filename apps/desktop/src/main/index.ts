@@ -169,8 +169,8 @@ function registerIpc(): void {
   ipcMain.handle(IPC.chromeSetExpanded, (event, expanded: boolean) => {
     assertTrustedShell(event);
     if (typeof expanded !== "boolean") throw new Error("Invalid chrome expansion state");
-    chromeHeight = expanded ? 360 : CHROME_HEIGHT;
-    layout();
+    const nextHeight = expanded ? 360 : CHROME_HEIGHT;
+    if (chromeHeight !== nextHeight) { chromeHeight = nextHeight; layout(); }
   });
   ipcMain.handle(IPC.tabsList, event => {
     assertTrustedShell(event);
