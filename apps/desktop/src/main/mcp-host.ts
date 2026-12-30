@@ -7,6 +7,9 @@ import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 import { IPC, McpApprovalRequest, McpPrimitive, McpRiskKind, McpServerConfig, McpServerState, McpServerStatus, McpToolSummary } from "@browser/shared";
 import { isMcpToolEnabled, setMcpToolEnabled } from "./store";
 import { getActiveBrowserPageUrl } from "./browser-tools";
+import { classifyMcpRisk, isDomainDenied, riskRequiresPrompt } from "./mcp-policy";
+import { stopMcpTransport } from "./mcp-lifecycle";
+import { registerMcpApprovalResolveHandler } from "./mcp-approval-ipc";
 
 type Transport = StdioClientTransport | StreamableHTTPClientTransport;
 type Entry = { config: McpServerConfig; client?: Client; transport?: Transport; state: McpServerState; generation: number; retry?: NodeJS.Timeout; retries: number; closing: boolean };
@@ -33,14 +36,6 @@ export class McpToolCallError extends Error {
 function domainRules(key: string) {
   return (process.env[key] ?? "").split(",").map(value => value.trim().toLowerCase()).filter(Boolean);
 }
-function matchesDomain(origin: string, rule: string) {
-  try {
-    const url = new URL(origin);
-    const value = rule.replace(/^https?:\/\//, "").replace(/\/$/, "");
-    if (value.startsWith("*.")) return url.hostname.endsWith(value.slice(1)) && url.hostname !== value.slice(2);
-    return value.includes("://") ? url.origin === new URL(value).origin : url.hostname === value || url.host === value;
-  } catch { return false; }
-}
 function extractTargets(args: Record<string, unknown>, fallback?: string): string[] {
   const candidates: string[] = [];
   const visit = (value: unknown, key = "", depth = 0) => {
@@ -58,20 +53,7 @@ function extractTargets(args: Record<string, unknown>, fallback?: string): strin
   if (urls.length || !fallback) return urls;
   try { const url = new URL(fallback); return url.protocol === "http:" || url.protocol === "https:" ? [url.toString()] : []; } catch { return []; }
 }
-function classifyRisk(name: string, annotations?: McpPrimitive["annotations"]): RiskKind {
-  const value = name.toLowerCase();
-  if (/(exec|execute|eval|python|shell|terminal|command|javascript|repl|run[_:-]?(code|script))/i.test(value) || (value.startsWith("playwright:") && /evaluate|execute|eval/i.test(value))) return "code";
-  if (/(upload|download|attach[_:-]?file|set[_:-]?input[_:-]?files|save[_:-]?file|write[_:-]?file|delete[_:-]?file|move[_:-]?file|copy[_:-]?file)/i.test(value)) return "file";
-  if (/(auth|login|logout|credential|cookie|localstorage|sessionstorage|storage|token|password)/i.test(value)) return "auth";
-  if (/(form[_:-]?submit|submit[_:-]?form|submit|send[_:-]?form)/i.test(value)) return "form";
-  if (value.startsWith("playwright:")) {
-    const action = value.slice("playwright:".length);
-    if (/^(screenshot|snapshot|dom[_:-]?snapshot|text[_:-]?content|get[_:-]?title|get[_:-]?url|inspect|wait[_:-]?for|count|is[_:-]?visible)$/.test(action)) return "read";
-    return "write";
-  }
-  return annotations?.readOnlyHint === true && annotations.destructiveHint !== true ? "read" : "write";
-}
-function riskRequiresPrompt(risk: RiskKind) { return risk !== "read"; }
+const classifyRisk = classifyMcpRisk;
 function approvalScope(origin: string, risk: RiskKind) { return origin + "|" + risk; }
 function safeApprovalValue(value: unknown, key = "", depth = 0): unknown {
   if (/(token|secret|password|api[-_]?key|authorization|cookie|credential|session)/i.test(key)) return "[redacted]";
@@ -148,8 +130,8 @@ async function authorizeMcpCall(entry: Entry, name: string, args: Record<string,
   const risk = classifyRisk(name, primitive.annotations);
   const denied = domainRules("BROWSER_MCP_DOMAIN_DENYLIST");
   const allowed = domainRules("BROWSER_MCP_DOMAIN_ALLOWLIST");
-  if (targetOrigins.some(origin => denied.some(rule => matchesDomain(origin, rule)))) throw new McpToolCallError("MCP_DOMAIN_BLOCKED", "A target domain is blocked by the MCP domain denylist.");
-  const outsideAllowlist = Boolean(allowed.length && (!targetOrigins.length || targetOrigins.some(origin => !allowed.some(rule => matchesDomain(origin, rule)))));
+  if (targetOrigins.some(origin => isDomainDenied(origin, denied))) throw new McpToolCallError("MCP_DOMAIN_BLOCKED", "A target domain is blocked by the MCP domain denylist.");
+  const outsideAllowlist = Boolean(allowed.length && (!targetOrigins.length || targetOrigins.some(origin => !allowed.some(rule => !isDomainDenied(origin, [rule])))));
   const mustPrompt = riskRequiresPrompt(risk) || outsideAllowlist;
   if (!mustPrompt) return;
   const sessionEligible = Boolean(targetOrigins.length === 1 && targetOrigin && risk === "write" && !outsideAllowlist);
@@ -267,18 +249,13 @@ async function close(entry: Entry) {
   const pid = childPids.get(entry.config.id) ?? (entry.transport instanceof StdioClientTransport ? entry.transport.pid ?? undefined : undefined);
   entry.client = undefined;
   entry.transport = undefined;
-  let graceful = false;
-  if (client) {
-    try { await timeout(client.close(), 4000, "MCP shutdown"); graceful = true; } catch { /* force-stop below */ }
-  }
-  if (pid && !graceful) {
-    try { process.kill(pid, "SIGTERM"); } catch { childPids.delete(entry.config.id); }
-    if (childPids.has(entry.config.id)) {
-      await new Promise(resolve => setTimeout(resolve, 750));
-      try { process.kill(pid, "SIGKILL"); } catch {}
-      childPids.delete(entry.config.id);
-    }
-  } else if (pid) childPids.delete(entry.config.id);
+  await stopMcpTransport(
+    pid,
+    client ? () => timeout(client.close(), 4000, "MCP shutdown") : undefined,
+    (childPid, signal) => process.kill(childPid, signal),
+    ms => new Promise(resolve => setTimeout(resolve, ms))
+  );
+  if (pid) childPids.delete(entry.config.id);
   entry.closing = false;
 }
 function shortText(value: unknown, max = 500): string | undefined {
@@ -506,11 +483,7 @@ export function registerMcpIpc(assertTrusted: (event: Electron.IpcMainInvokeEven
       throw error;
     } finally { toolCalls.delete(requestId); }
   });
-  ipcMain.handle(IPC.mcpApprovalResolve, (event, approvalId: string, decision: ApprovalDecision) => {
-    assertTrusted(event);
-    if (typeof approvalId !== "string" || !["once", "allow", "deny"].includes(decision)) throw new Error("Invalid MCP approval decision");
-    pendingApprovals.get(approvalId)?.resolve(decision);
-  });
+  registerMcpApprovalResolveHandler(ipcMain, event => assertTrusted(event as Electron.IpcMainInvokeEvent), pendingApprovals);
   ipcMain.handle(IPC.mcpCancelTool, (event, requestId: string) => {
     assertTrusted(event);
     toolCalls.get(requestId)?.abort("Cancelled by user");
