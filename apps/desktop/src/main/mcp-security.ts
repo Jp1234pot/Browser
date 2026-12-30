@@ -26,12 +26,17 @@ function jsonEqual(left: unknown, right: unknown) {
 function safeSchemaPattern(pattern: string) {
   if (pattern.length > 256 || /\\[1-9]|\\k<|\(\?/.test(pattern) || pattern.includes("(") && /[+*{]/.test(pattern)) return false;
   if (/\([^()]*[+*{][^()]*\)[+*{]/.test(pattern) || /\([^()]*\|[^()]*\)[+*{]/.test(pattern)) return false;
+  for (const match of pattern.matchAll(/\{(\d+)(?:,(\d*))?\}/g)) {
+    const minimum = Number(match[1]);
+    const maximum = match[2] ? Number(match[2]) : minimum;
+    if (minimum > 10000 || maximum > 10000) return false;
+  }
   return true;
 }
 
 function validateValue(value: unknown, schema: Record<string, unknown>, path: string, depth: number, budget: { nodes: number }): string | undefined {
   if (depth > MAX_SCHEMA_DEPTH || ++budget.nodes > MAX_SCHEMA_NODES) return "Tool schema exceeds the validation complexity limit.";
-  if (["$ref", "not", "if", "then", "else", "dependentSchemas", "unevaluatedProperties"].some(key => Object.hasOwn(schema, key))) return "Tool schema uses an unsupported validation keyword.";
+  if (["$ref", "not", "if", "then", "else", "dependentSchemas", "dependentRequired", "dependencies", "patternProperties", "propertyNames", "contains", "minContains", "maxContains", "prefixItems", "additionalItems", "unevaluatedProperties", "unevaluatedItems"].some(key => Object.hasOwn(schema, key))) return "Tool schema uses an unsupported validation keyword.";
   for (const keyword of ["allOf", "anyOf", "oneOf"] as const) {
     const branches = schema[keyword];
     if (branches === undefined) continue;
