@@ -187,7 +187,7 @@ function makePageEnvelope(value: unknown, sourceType: "dom" | "a11y" | "iframe",
     frameDepth: 0,
     isCrossOrigin: false,
     sourceType
-  }, value, inferred, 24000);
+  }, value, inferred, 48000);
 }
 
 function snapshotWarnings(value: unknown) {
@@ -222,7 +222,7 @@ async function withToolLock<T>(action: () => Promise<T>): Promise<T> {
 function textResult(value: unknown, fallback: string) {
   if (!value || typeof value !== "object" || Array.isArray(value)) return { content: [{ type: "text" as const, text: fallback }] };
   let text = fallback;
-  try { text = JSON.stringify(value).slice(0, 24000); } catch { /* Keep the bounded fallback. */ }
+  try { text = JSON.stringify(value).slice(0, 48000); } catch { /* Keep the bounded fallback. */ }
   return { structuredContent: value as Record<string, unknown>, content: [{ type: "text" as const, text }] };
 }
 
