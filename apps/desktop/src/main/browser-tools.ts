@@ -12,6 +12,7 @@ const schema = (properties: Record<string, unknown>, required: string[] = []) =>
   type: "object", properties, required, additionalProperties: false
 });
 export const browserTools = [
+  { name: "ask_human", description: "Pause the agent and ask the user a specific question when blocked, missing necessary context, or needing a human decision. Wait for the answer before continuing. Do not use for routine updates or to bypass the application approval gate.", input_schema: schema({ question: { type: "string", minLength: 1, maxLength: 2000, description: "A concise, specific question for the user." } }, ["question"]), annotations: { readOnlyHint: true, destructiveHint: false } },
   { name: "browser_get_active_tab", description: "Read the active browser tab URL and title.", input_schema: schema({}), annotations: { readOnlyHint: true, destructiveHint: false } },
   { name: "browser_read_page", description: "Extract readable visible DOM text and the current text selection from the active page. Limit output to the requested character count.", input_schema: schema({ maxChars: { type: "integer", minimum: 100, maximum: 20000 } }), annotations: { readOnlyHint: true, destructiveHint: false } },
   { name: "browser_screenshot", description: "Capture a screenshot of the active browser viewport. Returns a size-limited JPEG data URL.", input_schema: schema({}), annotations: { readOnlyHint: true, destructiveHint: false } },
