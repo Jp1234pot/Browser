@@ -47,7 +47,7 @@ function extractTarget(args: Record<string, unknown>, fallback?: string): string
     if (depth > 5 || candidates.length > 20 || value == null) return;
     if (typeof value === "string") {
       if (/url|uri|href|origin|target|address|endpoint|page/i.test(key) || /^https?:\/\//i.test(value)) candidates.push(value);
-      else if (/(domain|host)/i.test(key) && /^[a-z0-9.-]+(?::\\d+)?$/i.test(value)) candidates.push("https://" + value);
+      else if (/(domain|host)/i.test(key) && /^[a-z0-9.-]+(?::\d+)?$/i.test(value)) candidates.push("https://" + value);
     } else if (Array.isArray(value)) value.slice(0, 30).forEach(item => visit(item, key, depth + 1));
     else if (typeof value === "object") for (const [childKey, child] of Object.entries(value as Record<string, unknown>).slice(0, 60)) visit(child, childKey, depth + 1);
   };
