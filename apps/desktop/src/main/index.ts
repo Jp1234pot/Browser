@@ -80,16 +80,16 @@ function raiseApplicationSurfaces(): void {
 }
 
 function publishTabs(): void {
-  if (!restoringTabs && !agent) persistTabs();
+  if (!restoringTabs) persistTabs();
   const state = snapshot();
   if (!chrome.webContents.isDestroyed()) chrome.webContents.send(IPC.tabsChanged, state);
   if (!sidebar.webContents.isDestroyed()) sidebar.webContents.send(IPC.tabsChanged, state);
   layout();
 }
 
-function safeWebContents(view: WebContentsView): void {
+function safeWebContents(view: WebContentsView, allowPopups = true): void {
   view.webContents.setWindowOpenHandler(({ url }) => {
-    if (isSafeNavigationUrl(url)) void createTab({ url, active: true });
+    if (allowPopups && isSafeNavigationUrl(url)) void createTab({ url, active: true });
     return { action: "deny" };
   });
   view.webContents.on("will-navigate", (event, url) => {
@@ -127,7 +127,7 @@ async function createTab(options: CreateTabOptions = {}, restored?: { id: string
   };
   tabs.set(id, { state, view, session: ses });
   window.contentView.addChildView(view);
-  safeWebContents(view);
+  safeWebContents(view, !agent);
   view.webContents.on("page-title-updated", (_event, title) => {
     state.title = title;
     if (!agent) updateVisitTitle(state.url, title);
