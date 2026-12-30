@@ -50,25 +50,26 @@ export function buildMcpProcessLaunch(input: {
       const standardRoots = ["/usr", "/bin", "/sbin", "/lib", "/lib64", "/opt"];
       const within = (value: string, root: string) => value === root || value.startsWith(root.endsWith("/") ? root : root + "/");
       const inWorkspace = within(commandPath, workspaceRoot);
-      const runtimeDirs = [...new Set((input.runtimePaths ?? [process.execPath, input.egressBridgePath]).filter(path => existsSync(path)).map(path => realpathSync(path)).map(path => existsSync(path) && !standardRoots.some(root => within(path, root)) && !within(path, cwd) ? dirname(path) : "").filter(Boolean))];
+      const runtimeDirs = [...new Set((input.runtimePaths ?? [process.execPath, input.egressBridgePath]).filter(path => path && existsSync(path)).map(path => realpathSync(path)).filter(path => !standardRoots.some(root => within(path, root)) && !within(path, workspaceRoot)).map(path => dirname(path)))];
       const commandMounted = standardRoots.some(root => within(commandPath, root)) || inWorkspace || runtimeDirs.some(root => within(commandPath, root));
       if (!commandMounted) throw new Error("Linux MCP command is outside the mounted system/runtime and selected working directory. Install it in a system path or explicitly opt out of stdio sandboxing.");
-      const sandboxCommand = inWorkspace ? "/workspace/" + relative(workspaceRoot, commandPath) : commandPath;
+      const runtimeMounts = runtimeDirs.map((source, index) => ({ source, target: "/runtime/mcp-" + index }));
+      const mapPath = (value: string) => {
+        if (within(value, workspaceRoot)) return "/workspace/" + relative(workspaceRoot, value);
+        const mount = runtimeMounts.find(item => within(value, item.source));
+        return mount ? mount.target + value.slice(mount.source.length) : value;
+      };
+      const sandboxCommand = mapPath(commandPath);
       const bridgeRealPath = input.egressBridgePath && existsSync(input.egressBridgePath) ? realpathSync(input.egressBridgePath) : input.egressBridgePath;
-      const sandboxBridge = bridgeRealPath && within(bridgeRealPath, workspaceRoot) ? "/workspace/" + relative(workspaceRoot, bridgeRealPath) : bridgeRealPath;
-      const runtimeMountArgs: string[] = [];
-      for (const directory of runtimeDirs) {
-        let currentPath = "";
-        for (const segment of directory.split("/").filter(Boolean)) {
-          currentPath += "/" + segment;
-          runtimeMountArgs.push("--dir", currentPath);
-        }
-        runtimeMountArgs.push("--ro-bind", directory, directory);
-      }
-      const sandboxPath = ["/usr/local/sbin", "/usr/local/bin", "/usr/sbin", "/usr/bin", "/sbin", "/bin", "/workspace/node_modules/.bin", ip ? dirname(ip) : ""].filter(Boolean).join(":");
+      const sandboxBridge = bridgeRealPath ? mapPath(bridgeRealPath) : undefined;
+      const sandboxProcessExec = mapPath(realpathSync(process.execPath));
+      const runtimeMountArgs: string[] = ["--dir", "/runtime"];
+      for (const mount of runtimeMounts) runtimeMountArgs.push("--dir", mount.target, "--ro-bind", mount.source, mount.target);
+      const sandboxPath = ["/usr/local/sbin", "/usr/local/bin", "/usr/sbin", "/usr/bin", "/sbin", "/bin", "/workspace/node_modules/.bin", dirname(sandboxCommand), dirname(sandboxBridge ?? "/bin/node"), ip ? dirname(ip) : ""].filter(Boolean).join(":");
       const sandboxArgs = [
         "--die-with-parent", "--new-session", "--unshare-user", "--unshare-pid", "--unshare-net", "--cap-add", "CAP_NET_ADMIN",
         "--ro-bind", "/", "/", "--dir", "/workspace", "--ro-bind", workspaceRoot, "/workspace",
+        "--dir", input.egressSocketDir, "--ro-bind", input.egressSocketDir, input.egressSocketDir,
         ...runtimeMountArgs,
         "--tmpfs", "/home", "--tmpfs", "/root", "--tmpfs", "/tmp", "--tmpfs", "/run",
         "--tmpfs", "/var/log", "--tmpfs", "/var/cache", "--tmpfs", "/var/lib", "--tmpfs", "/var/spool",
@@ -77,7 +78,7 @@ export function buildMcpProcessLaunch(input: {
         "--clearenv", "--setenv", "PATH", sandboxPath,
         ...Object.entries(env).filter(([key]) => key !== "PATH").flatMap(([key, value]) => ["--setenv", key, value]),
         "--setenv", "HOME", "/tmp/mcp-home", "--setenv", "TMPDIR", "/tmp", "--setenv", "ELECTRON_RUN_AS_NODE", "1",
-        "--chdir", "/workspace", "--", "/bin/sh", "-c", "ip link set lo up && exec \"$@\"", "mcp-egress", process.execPath, sandboxBridge, input.egressSocketPath, sandboxCommand, ...args
+        "--chdir", "/workspace", "--", "/bin/sh", "-c", "ip link set lo up && exec \"$@\"", "mcp-egress", sandboxProcessExec, sandboxBridge, input.egressSocketPath, sandboxCommand, ...args
       ];
       return {
         command: process.execPath,
