@@ -76,7 +76,7 @@ export function buildMcpProcessLaunch(input: {
         "--tmpfs", "/home", "--tmpfs", "/root", "--tmpfs", "/tmp", "--tmpfs", "/run", "--tmpfs", "/var/tmp",
         "--tmpfs", "/var/log", "--tmpfs", "/var/cache", "--tmpfs", "/var/lib", "--tmpfs", "/var/spool",
         "--tmpfs", "/mnt", "--tmpfs", "/media", "--dev", "/dev", "--proc", "/proc",
-        "--dir", "/tmp/mcp-home", "--ro-bind", input.egressSocketDir, input.egressSocketDir,
+        "--dir", "/tmp/mcp-home",
         "--clearenv", "--setenv", "PATH", sandboxPath,
         ...Object.entries(env).filter(([key]) => key !== "PATH").flatMap(([key, value]) => ["--setenv", key, value]),
         "--setenv", "HOME", "/tmp/mcp-home", "--setenv", "TMPDIR", "/tmp", "--setenv", "ELECTRON_RUN_AS_NODE", "1",
