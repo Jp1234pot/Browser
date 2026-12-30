@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { classifyMcpRisk, findDeniedOrigin, riskRequiresPrompt, withPlaywrightSafetyArgs, isSafeNavigationUrl } from "../src/main/mcp-policy.ts";
+import { classifyMcpRisk, findDeniedOrigin, riskRequiresPrompt, withPlaywrightSafetyArgs, isSafeNavigationUrl, isUnsafeMcpIpLiteral } from "../src/main/mcp-policy.ts";
 import { registerMcpApprovalResolveHandler } from "../src/main/mcp-approval-ipc.ts";
 import { stopMcpTransport } from "../src/main/mcp-lifecycle.ts";
 
@@ -136,4 +136,14 @@ test("circuit breaker stops repeated calls and hash-chain traces verify tamperin
   const records = trace.snapshot();
   records[0].event = { type: "tool-call", name: "execute" };
   assert.equal(trace.verify(), true, "snapshot mutation does not mutate internal trace");
+});
+
+
+test("MCP endpoint guard blocks private and link-local IP literals", () => {
+  for (const value of ["https://10.0.0.8", "https://172.16.0.1", "https://192.168.1.10", "https://169.254.169.254", "https://[fd00::1]", "https://[fe80::1]"]) {
+    assert.equal(isUnsafeMcpIpLiteral(value), true, value);
+  }
+  for (const value of ["https://127.0.0.1:3000", "https://[::1]:3000", "https://example.com"]) {
+    assert.equal(isUnsafeMcpIpLiteral(value), false, value);
+  }
 });
