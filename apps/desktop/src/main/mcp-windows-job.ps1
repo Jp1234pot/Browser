@@ -41,6 +41,13 @@ public static class BrowserMcpJobRunner {
   static extern IntPtr CreateJobObject(IntPtr attributes, string name);
   [DllImport("kernel32.dll", SetLastError=true)]
   static extern bool SetInformationJobObject(IntPtr job, int infoClass, ref ExtendedLimit info, uint length);
+  [StructLayout(LayoutKind.Sequential)]
+  struct CpuRateControl {
+    public uint ControlFlags;
+    public uint CpuRate;
+  }
+  [DllImport("kernel32.dll", EntryPoint="SetInformationJobObject", SetLastError=true)]
+  static extern bool SetCpuRateInformation(IntPtr job, int infoClass, ref CpuRateControl info, uint length);
   [DllImport("kernel32.dll", SetLastError=true)]
   static extern bool AssignProcessToJobObject(IntPtr job, IntPtr process);
   [DllImport("kernel32.dll", SetLastError=true)]
@@ -66,12 +73,16 @@ public static class BrowserMcpJobRunner {
     if (job == IntPtr.Zero) throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
     try {
       var limits = new ExtendedLimit();
-      limits.BasicLimitInformation.LimitFlags = 0x00002000 | 0x00000008 | 0x00000100 | 0x00000200 | 0x00000002;
-      limits.BasicLimitInformation.PerProcessUserTimeLimit = 120L * 10000000L;
+      limits.BasicLimitInformation.LimitFlags = 0x00002000 | 0x00000008 | 0x00000100 | 0x00000200;
       limits.BasicLimitInformation.ActiveProcessLimit = 64;
       limits.ProcessMemoryLimit = new UIntPtr(8UL * 1024UL * 1024UL * 1024UL);
       limits.JobMemoryLimit = new UIntPtr(8UL * 1024UL * 1024UL * 1024UL);
       if (!SetInformationJobObject(job, 9, ref limits, (uint)Marshal.SizeOf(typeof(ExtendedLimit))))
+        throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
+      var cpu = new CpuRateControl();
+      cpu.ControlFlags = 0x1 | 0x4;
+      cpu.CpuRate = 5000;
+      if (!SetCpuRateInformation(job, 15, ref cpu, (uint)Marshal.SizeOf(typeof(CpuRateControl))))
         throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
 
       var start = new ProcessStartInfo();
