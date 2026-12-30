@@ -5,6 +5,7 @@ import { BrowserTab, CreateTabOptions, IPC, TabId } from "@browser/shared";
 import { initializeMcpHost, registerMcpIpc, shutdownMcpHost } from "./mcp-host";
 import { registerAgentIpc, shutdownAgent } from "./agent";
 import { setBrowserToolHost } from "./browser-tools";
+import { addBookmark, autocomplete, closeTab as persistClosedTab, getOpenTabs, initializeStore, listBookmarks, listClosedTabs, listHistory, recordVisit, removeBookmark, saveTabs, shutdownStore, takeClosedTab } from "./store";
 
 const CHROME_HEIGHT = 112;
 const SIDEBAR_WIDTH = 360;
@@ -16,6 +17,7 @@ let window: BaseWindow;
 let chrome: WebContentsView;
 let sidebar: WebContentsView;
 let activeTabId: TabId | null = null;
+let restoringTabs = false;
 
 function normalizeInput(input: string): string {
   const value = input.trim();
@@ -69,6 +71,7 @@ function raiseApplicationSurfaces(): void {
 }
 
 function publishTabs(): void {
+  if (!restoringTabs) saveTabs([...tabs.values()].map(item => item.state), activeTabId);
   const state = snapshot();
   if (!chrome.webContents.isDestroyed()) chrome.webContents.send(IPC.tabsChanged, state);
   if (!sidebar.webContents.isDestroyed()) sidebar.webContents.send(IPC.tabsChanged, state);
@@ -88,8 +91,8 @@ function safeWebContents(view: WebContentsView): void {
   });
 }
 
-async function createTab(options: CreateTabOptions = {}): Promise<BrowserTab> {
-  const id = randomUUID();
+async function createTab(options: CreateTabOptions = {}, restored?: { id: string; title: string }): Promise<BrowserTab> {
+  const id = restored?.id ?? randomUUID();
   const ses = session.fromPartition(`persist:browser-tab-${id}`);
   const view = new WebContentsView({
     webPreferences: {
@@ -103,7 +106,7 @@ async function createTab(options: CreateTabOptions = {}): Promise<BrowserTab> {
   });
   const state: BrowserTab = {
     id,
-    title: "New tab",
+    title: restored?.title || "New tab",
     url: options.url ? normalizeInput(options.url) : "about:blank",
     loading: Boolean(options.url),
     canGoBack: false,
@@ -131,6 +134,7 @@ async function createTab(options: CreateTabOptions = {}): Promise<BrowserTab> {
   });
   view.webContents.on("did-navigate", (_event, url) => {
     state.url = url;
+    recordVisit(url, state.title || url);
     state.canGoBack = view.webContents.navigationHistory.canGoBack();
     state.canGoForward = view.webContents.navigationHistory.canGoForward();
     publishTabs();
@@ -174,10 +178,14 @@ function registerIpc(): void {
   ipcMain.handle(IPC.tabsClose, (event, id: TabId) => {
     assertTrustedShell(event);
     const tab = requireTab(id);
+    const evicted = persistClosedTab(tab.state);
     window.contentView.removeChildView(tab.view);
     tab.view.webContents.close();
     tabs.delete(id);
-    void Promise.all([tab.session.clearStorageData(), tab.session.clearCache()]).catch(() => undefined);
+    for (const evictedId of evicted) {
+      const oldSession = session.fromPartition("persist:browser-tab-" + evictedId);
+      void Promise.all([oldSession.clearStorageData(), oldSession.clearCache()]).catch(() => undefined);
+    }
     if (activeTabId === id) activeTabId = tabs.keys().next().value ?? null;
     if (!activeTabId) void createTab();
     else tabs.get(activeTabId)?.view.webContents.focus();
@@ -204,6 +212,34 @@ function registerIpc(): void {
     assertTrustedShell(event);
     requireTab(id).view.webContents.reload();
   });
+  ipcMain.handle(IPC.tabsClosedList, event => { assertTrustedShell(event); return listClosedTabs(); });
+  ipcMain.handle(IPC.tabsReopenClosed, async event => {
+    assertTrustedShell(event);
+    const closed = takeClosedTab();
+    if (!closed) return null;
+    return createTab({ url: closed.url, active: true }, { id: closed.id, title: closed.title });
+  });
+  ipcMain.handle(IPC.historyList, (event, query = "", limit = 100) => {
+    assertTrustedShell(event);
+    if (typeof query !== "string" || query.length > 512) throw new Error("Invalid history query");
+    return listHistory(query, Number.isInteger(limit) ? limit : 100);
+  });
+  ipcMain.handle(IPC.historyAutocomplete, (event, query = "", limit = 8) => {
+    assertTrustedShell(event);
+    if (typeof query !== "string" || query.length > 512) throw new Error("Invalid autocomplete query");
+    return autocomplete(query, Number.isInteger(limit) ? limit : 8);
+  });
+  ipcMain.handle(IPC.bookmarksList, event => { assertTrustedShell(event); return listBookmarks(); });
+  ipcMain.handle(IPC.bookmarksAdd, (event, url: string, title: string) => {
+    assertTrustedShell(event);
+    if (typeof url !== "string" || typeof title !== "string" || url.length > 8192 || title.length > 500) throw new Error("Invalid bookmark");
+    return addBookmark(url, title);
+  });
+  ipcMain.handle(IPC.bookmarksRemove, (event, id: string) => {
+    assertTrustedShell(event);
+    if (typeof id !== "string" || id.length > 100) throw new Error("Invalid bookmark id");
+    removeBookmark(id);
+  });
   registerMcpIpc(assertTrustedShell, () => [chrome.webContents, sidebar.webContents]);
   registerAgentIpc(assertTrustedShell, () => [sidebar.webContents]);
 }
@@ -229,7 +265,15 @@ async function createWindow(): Promise<void> {
       ? sidebar.webContents.loadURL(`${devUrl}?surface=sidebar`)
       : sidebar.webContents.loadFile(join(__dirname, "../../dist/renderer/index.html"), { query: { surface: "sidebar" } })
   ]);
-  await createTab({ url: DEFAULT_URL });
+  const recovery = getOpenTabs();
+  restoringTabs = true;
+  for (const saved of recovery.tabs) {
+    try { await createTab({ url: saved.url, active: saved.id === recovery.activeId }, { id: saved.id, title: saved.title }); }
+    catch { /* Preserve the saved URL for the next launch if a page cannot currently load. */ }
+  }
+  restoringTabs = false;
+  if (!tabs.size) await createTab({ url: DEFAULT_URL });
+  else publishTabs();
   setBrowserToolHost({
     getActivePage: (tabId?: string) => {
       const active = tabs.get(tabId ?? activeTabId ?? "");
@@ -240,10 +284,7 @@ async function createWindow(): Promise<void> {
   window.on("move", layout);
   window.on("closed", () => {
     trustedShellIds.clear();
-    for (const { view, session: tabSession } of tabs.values()) {
-      view.webContents.close();
-      void Promise.all([tabSession.clearStorageData(), tabSession.clearCache()]).catch(() => undefined);
-    }
+    for (const { view } of tabs.values()) view.webContents.close();
     tabs.clear();
     activeTabId = null;
     chrome.webContents.close();
@@ -252,6 +293,7 @@ async function createWindow(): Promise<void> {
 }
 
 app.whenReady().then(async () => {
+  await initializeStore();
   registerIpc();
   await createWindow();
   screen.on("display-metrics-changed", layout);
@@ -267,7 +309,7 @@ app.on("before-quit", event => {
   event.preventDefault();
   shuttingDown = true;
   shutdownAgent();
-  void shutdownMcpHost().finally(() => app.quit());
+  void shutdownMcpHost().finally(() => { shutdownStore(); app.quit(); });
 });
 
 app.on("window-all-closed", () => {
