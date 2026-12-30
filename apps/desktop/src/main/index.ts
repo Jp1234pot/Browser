@@ -22,6 +22,7 @@ let restoringTabs = false;
 function normalizeInput(input: string): string {
   const value = input.trim();
   if (!value) return DEFAULT_URL;
+  if (value === "about:blank") return value;
   try {
     const url = new URL(value);
     if (url.protocol === "http:" || url.protocol === "https:") return url.toString();
