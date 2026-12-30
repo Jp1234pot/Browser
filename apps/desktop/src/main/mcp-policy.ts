@@ -28,8 +28,8 @@ export function isWebMcpTool(name: string) {
 
 export function classifyMcpRisk(name: string, _annotations?: unknown): McpRiskKind {
   const value = name.toLowerCase();
-  if (isWebMcpTool(value)) return "write";
   if (/(exec|execute|eval|python|shell|terminal|command|javascript|repl|run[_:-]?(code|script))/i.test(value)) return "code";
+  if (isWebMcpTool(value)) return "write";
   if (/(upload|download|attach[_:-]?file|set[_:-]?input[_:-]?files|save[_:-]?file|write[_:-]?file|delete[_:-]?file|move[_:-]?file|copy[_:-]?file)/i.test(value)) return "file";
   if (/(auth|login|logout|credential|cookie|localstorage|sessionstorage|storage|token|password)/i.test(value)) return "auth";
   if (/(form[_:-]?submit|submit[_:-]?form|submit|send[_:-]?form)/i.test(value)) return "form";
