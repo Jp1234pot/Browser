@@ -47,7 +47,6 @@ export function buildMcpProcessLaunch(input: {
         "--setenv", "PATH", sandboxPath,
         ...Object.entries(env).filter(([key]) => key !== "PATH").flatMap(([key, value]) => ["--setenv", key, value]),
         "--setenv", "HOME", "/tmp/mcp-home", "--setenv", "TMPDIR", "/tmp", "--setenv", "ELECTRON_RUN_AS_NODE", "1",
-        "--bind", input.egressSocketPath, input.egressSocketPath,
         "--chdir", cwd, "--", "/bin/sh", "-c", "ip link set lo up && exec \"$@\"", "mcp-egress", process.execPath, input.egressBridgePath, input.egressSocketPath, command, ...args
       ];
       return {
@@ -56,7 +55,7 @@ export function buildMcpProcessLaunch(input: {
         env: proxyEnv,
         cwd,
         sandboxed: true,
-        isolation: "bubblewrap: read-only root, private PID/user namespaces, network namespace with loopback-only egress bridge, host-side DNS-pinned allowlist proxy, bounded CPU/address-space/file descriptors/file size/process count"
+        isolation: "bubblewrap: read-only root, private PID/user namespaces, network namespace with loopback-only egress bridge, host-side DNS-pinned allowlist proxy, bounded address-space/file descriptors/file size/process count"
       };
     }
     if (!input.allowUnsandboxed) throw new Error("Linux stdio MCP isolation requires bubblewrap, prlimit, iproute2, and an active egress broker. Install the sandbox tools and configure the broker before starting stdio MCP.");
