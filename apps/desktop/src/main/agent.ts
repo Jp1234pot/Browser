@@ -6,6 +6,7 @@ import type { AgentEvent, AgentToolCall, LlmConfig } from "@browser/shared";
 import { callMcpTool, getMcpServers, getMcpToolDomain } from "./mcp-host";
 import { browserTools, browserToolDomain, callBrowserTool, getActiveBrowserTabId } from "./browser-tools";
 import { createLlmClient, type ModelTool } from "./llm-client";
+import { isMcpToolEnabled } from "./store";
 
 type ToolBinding = { modelName: string; serverId?: string; name: string; domain: string; targetTabId?: string; annotations?: { readOnlyHint?: boolean; destructiveHint?: boolean }; schema: Record<string, unknown>; description?: string };
 type Session = { messages: any[]; allowed: Set<string>; controller?: AbortController };
@@ -164,6 +165,7 @@ async function executeBinding(binding: ToolBinding, args: Record<string, unknown
   }, 60000);
   try {
     if (binding.serverId) {
+      if (!isMcpToolEnabled(binding.serverId, binding.name)) throw new Error("MCP tool consent was revoked. Enable it again before use.");
       const server = getMcpServers().find(item => item.id === binding.serverId && item.status === "connected");
       const tool = server?.primitives.find(item => item.kind === "tool" && item.name === binding.name);
       if (!server || !tool) throw new Error("MCP tool availability changed. Request it again.");
