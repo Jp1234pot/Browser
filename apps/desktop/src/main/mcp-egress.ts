@@ -1,6 +1,5 @@
 import { createServer, type Server, type Socket, isIP } from "node:net";
 import { lookup } from "node:dns/promises";
-import { connect as tlsConnect } from "node:tls";
 import { connect as netConnect } from "node:net";
 import { chmod, mkdir, unlink } from "node:fs/promises";
 import { dirname } from "node:path";
@@ -82,11 +81,16 @@ async function handle(socket: Socket, allowlist: string[]) {
 }
 export class McpEgressBroker {
   private server?: Server;
+  private sockets = new Set<Socket>();
   constructor(readonly socketPath: string, private readonly allowlist: string[]) {}
   async start() {
     await mkdir(dirname(this.socketPath), { recursive: true });
     await unlink(this.socketPath).catch(() => undefined);
-    this.server = createServer(socket => { void handle(socket, this.allowlist); });
+    this.server = createServer(socket => {
+      this.sockets.add(socket);
+      socket.once("close", () => this.sockets.delete(socket));
+      void handle(socket, this.allowlist);
+    });
     await new Promise<void>((resolve, rejectPromise) => {
       this.server!.once("error", rejectPromise);
       this.server!.listen(this.socketPath, () => { this.server!.off("error", rejectPromise); void chmod(this.socketPath, 0o600).then(resolve, rejectPromise); });
@@ -96,6 +100,8 @@ export class McpEgressBroker {
   async close() {
     const server = this.server;
     this.server = undefined;
+    for (const socket of this.sockets) socket.destroy();
+    this.sockets.clear();
     if (server) await new Promise<void>(resolve => server.close(() => resolve()));
     await unlink(this.socketPath).catch(() => undefined);
   }
