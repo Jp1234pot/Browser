@@ -15,7 +15,7 @@ export function isPublicEgressAddress(address: string) {
   if (value.startsWith("::ffff:")) return isPublicEgressAddress(value.slice(7));
   const first = parseInt(value.split(":")[0] || "0", 16);
   const second = parseInt(value.split(":")[1] || "0", 16);
-  return value !== "::1" && value !== "::" && !value.startsWith("::") && !value.startsWith("fc") && !value.startsWith("fd") && !/^fe[89ab]/.test(value) && !value.startsWith("ff") && first !== 0x0100 && !(first === 0x2001 && second <= 0x01ff) && !value.startsWith("2001:db8:") && !value.startsWith("2002:") && !value.startsWith("64:ff9b:") && !(first === 0x3fff && second <= 0x0fff);
+  return value !== "::1" && value !== "::" && !value.startsWith("::") && !value.startsWith("fc") && !value.startsWith("fd") && !/^fe[89ab]/.test(value) && !value.startsWith("ff") && !/^fec[0-9a-f]:/.test(value) && first !== 0x0100 && !(first === 0x2001 && second <= 0x01ff) && !value.startsWith("2001:db8:") && !value.startsWith("2002:") && !value.startsWith("64:ff9b:") && !(first === 0x3fff && second <= 0x0fff);
 }
 export function extractTlsServerName(data: Buffer): string | null | undefined {
   if (data.length < 5) return undefined;
@@ -145,11 +145,14 @@ async function handle(socket: Socket, allowlist: string[]) {
     if (isConnect) {
       socket.write("HTTP/1.1 200 Connection Established\r\n\r\n");
       let handshake = Buffer.alloc(0);
+      const handshakeTimer = setTimeout(() => { socket.destroy(); remote.destroy(); }, 15000);
+      socket.once("close", () => clearTimeout(handshakeTimer));
       const onHandshake = (chunk: Buffer) => {
         handshake = Buffer.concat([handshake, chunk]);
-        if (handshake.length > 65536) { socket.destroy(); remote.destroy(); return; }
+        if (handshake.length > 65536) { clearTimeout(handshakeTimer); socket.destroy(); remote.destroy(); return; }
         const serverName = extractTlsServerName(handshake);
         if (serverName === undefined) return;
+        clearTimeout(handshakeTimer);
         socket.off("data", onHandshake);
         if (!serverName || serverName !== target.host.toLowerCase()) { socket.destroy(); remote.destroy(); return; }
         socket.setTimeout(0);
