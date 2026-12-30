@@ -95,11 +95,18 @@ export function quarantineToolData(input: Omit<ProvenanceEnvelope, "trust" | "co
   let content: string;
   try { content = typeof value === "string" ? value : JSON.stringify(value) ?? String(value); }
   catch { content = "[unserializable external data]"; }
-  const bytes = Buffer.byteLength(content, "utf8");
-  if (bytes > maxBytes) content = Buffer.from(content, "utf8").subarray(0, maxBytes).toString("utf8") + "\n[quarantined output truncated]";
+  const marker = "\n[quarantined output truncated]";
+  if (Buffer.byteLength(content, "utf8") > maxBytes) content = Buffer.from(content, "utf8").subarray(0, maxBytes).toString("utf8") + marker;
   const envelope: ProvenanceEnvelope = { trust: "UNTRUSTED_EXTERNAL_TOOL_DATA", ...input, content };
-  while (Buffer.byteLength(JSON.stringify(envelope), "utf8") > maxBytes && envelope.content.length) envelope.content = envelope.content.slice(0, Math.max(0, envelope.content.length - 256));
-  return JSON.stringify(envelope);
+  let serialized = JSON.stringify(envelope);
+  while (Buffer.byteLength(serialized, "utf8") > maxBytes) {
+    const raw = envelope.content.endsWith(marker) ? envelope.content.slice(0, -marker.length) : envelope.content;
+    if (!raw.length) break;
+    const excess = Buffer.byteLength(serialized, "utf8") - maxBytes;
+    envelope.content = raw.slice(0, Math.max(0, raw.length - Math.max(1, excess))) + marker;
+    serialized = JSON.stringify(envelope);
+  }
+  return serialized;
 }
 
 export class RunCircuitBreaker {
