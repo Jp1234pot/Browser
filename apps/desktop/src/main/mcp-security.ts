@@ -15,48 +15,116 @@ export function hashArguments(args: Record<string, unknown>) {
   return createHash("sha256").update(JSON.stringify(args)).digest("hex");
 }
 
+const MAX_SCHEMA_DEPTH = 12;
+const MAX_SCHEMA_NODES = 1000;
+
+function jsonEqual(left: unknown, right: unknown) {
+  try { return JSON.stringify(left) === JSON.stringify(right); }
+  catch { return false; }
+}
+
+function safeSchemaPattern(pattern: string) {
+  if (pattern.length > 256 || /\\[1-9]|\\k<|\(\?/.test(pattern)) return false;
+  if (/\([^()]*[+*{][^()]*\)[+*{]/.test(pattern) || /\([^()]*\|[^()]*\)[+*{]/.test(pattern)) return false;
+  return true;
+}
+
+function validateValue(value: unknown, schema: Record<string, unknown>, path: string, depth: number, budget: { nodes: number }): string | undefined {
+  if (depth > MAX_SCHEMA_DEPTH || ++budget.nodes > MAX_SCHEMA_NODES) return "Tool schema exceeds the validation complexity limit.";
+  if (["$ref", "not", "if", "then", "else", "dependentSchemas", "unevaluatedProperties"].some(key => Object.hasOwn(schema, key))) return "Tool schema uses an unsupported validation keyword.";
+  for (const keyword of ["allOf", "anyOf", "oneOf"] as const) {
+    const branches = schema[keyword];
+    if (branches === undefined) continue;
+    if (!Array.isArray(branches) || !branches.length || branches.length > 32) return "Tool schema contains an invalid " + keyword + " definition.";
+    const outcomes = branches.map(branch => branch && typeof branch === "object" && !Array.isArray(branch)
+      ? validateValue(value, branch as Record<string, unknown>, path, depth + 1, budget) === undefined
+      : false);
+    if (keyword === "allOf" && outcomes.some(result => !result)) return path + " does not satisfy all schema constraints.";
+    if (keyword === "anyOf" && !outcomes.some(Boolean)) return path + " does not match any allowed schema.";
+    if (keyword === "oneOf" && outcomes.filter(Boolean).length !== 1) return path + " must match exactly one schema.";
+  }
+  const type = schema.type;
+  if (type !== undefined) {
+    const types = Array.isArray(type) ? type : [type];
+    if (!types.length || types.some(item => typeof item !== "string")) return "Tool schema contains an invalid type.";
+    const matches = types.some(item =>
+      item === "null" ? value === null :
+      item === "object" ? Boolean(value && typeof value === "object" && !Array.isArray(value)) :
+      item === "array" ? Array.isArray(value) :
+      item === "string" ? typeof value === "string" :
+      item === "number" ? typeof value === "number" && Number.isFinite(value) :
+      item === "integer" ? typeof value === "number" && Number.isSafeInteger(value) :
+      item === "boolean" ? typeof value === "boolean" : false);
+    if (!matches) return "Argument has the wrong type: " + path;
+  }
+  if (Array.isArray(schema.enum) && !schema.enum.some(item => jsonEqual(item, value))) return "Argument is not an allowed value: " + path;
+  if (Object.hasOwn(schema, "const") && !jsonEqual(schema.const, value)) return "Argument does not match its required value: " + path;
+  if (typeof value === "string") {
+    if (typeof schema.minLength === "number" && value.length < schema.minLength) return "Argument is too short: " + path;
+    if (typeof schema.maxLength === "number" && value.length > schema.maxLength) return "Argument is too long: " + path;
+    if (schema.pattern !== undefined) {
+      if (typeof schema.pattern !== "string" || !safeSchemaPattern(schema.pattern)) return "Tool schema contains an unsafe pattern.";
+      try { if (!new RegExp(schema.pattern).test(value)) return "Argument does not match its required format: " + path; }
+      catch { return "Tool schema contains an invalid pattern."; }
+    }
+  }
+  if (typeof value === "number") {
+    if (!Number.isFinite(value)) return "Argument must be a finite number: " + path;
+    if (typeof schema.minimum === "number" && value < schema.minimum) return "Argument is below its minimum: " + path;
+    if (typeof schema.maximum === "number" && value > schema.maximum) return "Argument exceeds its maximum: " + path;
+    if (typeof schema.exclusiveMinimum === "number" && value <= schema.exclusiveMinimum) return "Argument must exceed its exclusive minimum: " + path;
+    if (typeof schema.exclusiveMaximum === "number" && value >= schema.exclusiveMaximum) return "Argument must be below its exclusive maximum: " + path;
+    if (typeof schema.multipleOf === "number" && schema.multipleOf > 0 && Math.abs(value / schema.multipleOf - Math.round(value / schema.multipleOf)) > 1e-10) return "Argument is not a valid multiple: " + path;
+  }
+  if (Array.isArray(value)) {
+    if (typeof schema.minItems === "number" && value.length < schema.minItems) return "Argument has too few items: " + path;
+    if (typeof schema.maxItems === "number" && value.length > schema.maxItems) return "Argument has too many items: " + path;
+    if (schema.uniqueItems === true) {
+      const seen = new Set<string>();
+      for (const item of value) {
+        const serialized = JSON.stringify(item);
+        if (seen.has(serialized)) return "Argument contains duplicate items: " + path;
+        seen.add(serialized);
+      }
+    }
+    if (schema.items !== undefined) {
+      if (!schema.items || typeof schema.items !== "object" || Array.isArray(schema.items)) return "Tool schema contains an invalid array item definition.";
+      for (let index = 0; index < value.length; index++) {
+        const error = validateValue(value[index], schema.items as Record<string, unknown>, path + "[" + index + "]", depth + 1, budget);
+        if (error) return error;
+      }
+    }
+  }
+  if (value && typeof value === "object" && !Array.isArray(value)) {
+    const properties = schema.properties === undefined ? {} : schema.properties;
+    if (!properties || typeof properties !== "object" || Array.isArray(properties)) return "Tool schema contains an invalid properties definition.";
+    const entries = Object.entries(value as Record<string, unknown>);
+    const definitions = properties as Record<string, unknown>;
+    if (typeof schema.minProperties === "number" && entries.length < schema.minProperties) return "Argument has too few properties: " + path;
+    if (typeof schema.maxProperties === "number" && entries.length > schema.maxProperties) return "Argument has too many properties: " + path;
+    const required = schema.required === undefined ? [] : schema.required;
+    if (!Array.isArray(required) || required.some(key => typeof key !== "string")) return "Tool schema contains an invalid required list.";
+    for (const key of required as string[]) if (!Object.hasOwn(value, key)) return "Missing required argument: " + (path ? path + "." : "") + key;
+    for (const [key, item] of entries) {
+      if (Object.hasOwn(definitions, key)) {
+        const rule = definitions[key];
+        if (!rule || typeof rule !== "object" || Array.isArray(rule)) return "Tool schema contains an invalid property definition: " + key;
+        const error = validateValue(item, rule as Record<string, unknown>, path ? path + "." + key : key, depth + 1, budget);
+        if (error) return error;
+      } else if (schema.additionalProperties === false) return "Unknown argument: " + key;
+      else if (schema.additionalProperties && typeof schema.additionalProperties === "object" && !Array.isArray(schema.additionalProperties)) {
+        const error = validateValue(item, schema.additionalProperties as Record<string, unknown>, path ? path + "." + key : key, depth + 1, budget);
+        if (error) return error;
+      }
+    }
+  }
+  return undefined;
+}
+
 export function validateToolArguments(args: unknown, schema: Record<string, unknown> | undefined): string | undefined {
   if (!args || typeof args !== "object" || Array.isArray(args)) return "Arguments must be a JSON object.";
   if (!schema || schema.type !== "object" || !schema.properties || typeof schema.properties !== "object" || Array.isArray(schema.properties)) return "The tool has no valid object input schema.";
-  const properties = schema.properties as Record<string, unknown>;
-  const required = Array.isArray(schema.required) ? schema.required : [];
-  for (const key of required) if (typeof key !== "string" || !Object.hasOwn(args, key)) return "Missing required argument: " + String(key);
-  if (schema.additionalProperties === false) {
-    for (const key of Object.keys(args)) if (!Object.hasOwn(properties, key)) return "Unknown argument: " + key;
-  }
-  for (const [key, value] of Object.entries(args)) {
-    const rule = properties[key];
-    if (!rule || typeof rule !== "object" || Array.isArray(rule)) continue;
-    const definition = rule as Record<string, unknown>;
-    const type = definition.type;
-    const valid = type === "string" ? typeof value === "string" :
-      type === "number" ? typeof value === "number" && Number.isFinite(value) :
-      type === "integer" ? typeof value === "number" && Number.isInteger(value) :
-      type === "boolean" ? typeof value === "boolean" :
-      type === "array" ? Array.isArray(value) :
-      type === "object" ? Boolean(value && typeof value === "object" && !Array.isArray(value)) :
-      type === undefined ? true : false;
-    if (!valid) return "Argument has the wrong type: " + key;
-    if (typeof value === "string") {
-      if (typeof definition.minLength === "number" && value.length < definition.minLength) return "Argument is too short: " + key;
-      if (typeof definition.maxLength === "number" && value.length > definition.maxLength) return "Argument is too long: " + key;
-      if (typeof definition.pattern === "string") {
-        try { if (!new RegExp(definition.pattern).test(value)) return "Argument does not match its required format: " + key; }
-        catch { return "Tool schema contains an invalid pattern."; }
-      }
-    }
-    if (typeof value === "number") {
-      if (typeof definition.minimum === "number" && value < definition.minimum) return "Argument is below its minimum: " + key;
-      if (typeof definition.maximum === "number" && value > definition.maximum) return "Argument exceeds its maximum: " + key;
-    }
-    if (Array.isArray(value)) {
-      if (typeof definition.minItems === "number" && value.length < definition.minItems) return "Argument has too few items: " + key;
-      if (typeof definition.maxItems === "number" && value.length > definition.maxItems) return "Argument has too many items: " + key;
-    }
-    if (Array.isArray(definition.enum) && !definition.enum.some(item => Object.is(item, value))) return "Argument is not an allowed value: " + key;
-    if ("const" in definition && !Object.is(definition.const, value)) return "Argument does not match its required value: " + key;
-  }
-  return undefined;
+  return validateValue(args, schema, "Arguments", 0, { nodes: 0 });
 }
 
 export function issueCapability(binding: CapabilityBinding, now = Date.now()) {
