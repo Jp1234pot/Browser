@@ -93,6 +93,7 @@ export function recordVisit(url: string, title: string) {
     "INSERT INTO history(url,title,visit_count,last_visited) VALUES(?,?,1,?) ON CONFLICT(url) DO UPDATE SET title=excluded.title,visit_count=history.visit_count+1,last_visited=excluded.last_visited",
     [url, title.slice(0, 500) || url, now]
   ));
+  transaction(() => database().run("DELETE FROM history WHERE url NOT IN (SELECT url FROM history ORDER BY last_visited DESC LIMIT 10000)"));
 }
 export function listHistory(query = "", limit = 100): HistoryEntry[] {
   const term = "%" + query.replace(/[\\%_]/g, "\\$&") + "%";
@@ -115,7 +116,10 @@ export function listBookmarks(): Bookmark[] {
   return rows<Bookmark>("SELECT id,url,title,created_at AS createdAt FROM bookmarks ORDER BY created_at DESC");
 }
 export function addBookmark(url: string, title: string): Bookmark {
-  if (!/^https?:\/\//i.test(url) || url.length > 8192) throw new Error("Only HTTP and HTTPS pages can be bookmarked");
+  let parsed: URL;
+  try { parsed = new URL(url); } catch { throw new Error("Bookmark URL is invalid"); }
+  if (!["http:", "https:"].includes(parsed.protocol) || url.length > 8192) throw new Error("Only HTTP and HTTPS pages can be bookmarked");
+  if ((rows<{ count: number }>("SELECT COUNT(*) AS count FROM bookmarks WHERE url=?", [url])[0]?.count ?? 0) === 0 && (rows<{ count: number }>("SELECT COUNT(*) AS count FROM bookmarks")[0]?.count ?? 0) >= 2000) throw new Error("Bookmark limit reached");
   const id = randomUUID(), createdAt = Date.now();
   transaction(() => database().run("INSERT INTO bookmarks(id,url,title,created_at) VALUES(?,?,?,?) ON CONFLICT(url) DO UPDATE SET title=excluded.title", [id,url,title.slice(0,500),createdAt]));
   return rows<Bookmark>("SELECT id,url,title,created_at AS createdAt FROM bookmarks WHERE url=?", [url])[0];
