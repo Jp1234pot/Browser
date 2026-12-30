@@ -51,7 +51,17 @@ export function buildMcpProcessLaunch(input: {
       if (!commandCandidate || !existsSync(commandCandidate)) throw new Error("Linux MCP command could not be resolved to an executable inside the sandbox.");
       const commandPath = realpathSync(commandCandidate);
       const inWorkspace = within(commandPath, workspaceRoot);
-      const runtimeDirs = [...new Set((input.runtimePaths ?? [process.execPath, input.egressBridgePath]).filter(path => path && existsSync(path)).map(path => realpathSync(path)).filter(path => !standardRoots.some(root => within(path, root)) && !within(path, workspaceRoot)).map(path => dirname(path)))];
+      const nodeRuntimeRoot = (value: string) => {
+        for (const marker of ["/.nvm/versions/node/", "/.volta/tools/image/node/", "/.local/share/mise/installs/node/"]) {
+          const index = value.indexOf(marker);
+          if (index >= 0) return value.slice(0, index + marker.length) + value.slice(index + marker.length).split("/")[0];
+        }
+        return undefined;
+      };
+      const runtimeCandidates = (input.runtimePaths ?? [process.execPath, input.egressBridgePath]).filter(path => path && existsSync(path)).map(path => realpathSync(path)).filter(path => !standardRoots.some(root => within(path, root)) && !within(path, workspaceRoot)).map(path => dirname(path));
+      const nodeRoot = nodeRuntimeRoot(commandPath);
+      if (nodeRoot && !runtimeCandidates.includes(nodeRoot)) runtimeCandidates.push(nodeRoot);
+      const runtimeDirs = [...new Set(runtimeCandidates)];
       const commandMounted = standardRoots.some(root => within(commandPath, root)) || inWorkspace || runtimeDirs.some(root => within(commandPath, root));
       if (!commandMounted) throw new Error("Linux MCP command is outside the mounted system/runtime and selected working directory. Install it in a system path or explicitly opt out of stdio sandboxing.");
       const runtimeMounts = runtimeDirs.map((source, index) => ({ source, target: "/runtime/mcp-" + index }));
@@ -67,7 +77,7 @@ export function buildMcpProcessLaunch(input: {
       const sandboxProcessExec = mapPath(realpathSync(process.execPath));
       const runtimeMountArgs: string[] = ["--tmpfs", "/runtime"];
       for (const mount of runtimeMounts) runtimeMountArgs.push("--dir", mount.target, "--ro-bind", mount.source, mount.target);
-      const sandboxPath = ["/usr/local/sbin", "/usr/local/bin", "/usr/sbin", "/usr/bin", "/sbin", "/bin", "/workspace/node_modules/.bin", dirname(sandboxCommand), dirname(sandboxBridge ?? "/bin/node"), ip ? dirname(ip) : ""].filter(Boolean).join(":");
+      const sandboxPath = ["/usr/local/sbin", "/usr/local/bin", "/usr/sbin", "/usr/bin", "/sbin", "/bin", "/workspace/node_modules/.bin", ...runtimeMounts.map(mount => mount.target + "/bin"), dirname(sandboxCommand), dirname(sandboxBridge ?? "/bin/node"), ip ? dirname(ip) : ""].filter(Boolean).join(":");
       const sandboxArgs = [
         "--die-with-parent", "--new-session", "--unshare-user", "--unshare-pid", "--unshare-net", "--cap-add", "CAP_NET_ADMIN",
         "--ro-bind", "/", "/", "--tmpfs", "/workspace", "--ro-bind", workspaceRoot, "/workspace",
