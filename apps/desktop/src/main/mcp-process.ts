@@ -26,7 +26,10 @@ export function buildMcpProcessLaunch(input: {
   env: Record<string, string>;
   proxyPath: string;
   allowUnsandboxed?: boolean;
-  executables?: { bwrap?: string; prlimit?: string; sandboxExec?: string };
+  executables?: { bwrap?: string; prlimit?: string; sandboxExec?: string; ip?: string };
+  egressSocketPath?: string;
+  egressBridgePath?: string;
+  windowsJobScriptPath?: string;
 }): McpProcessLaunch {
   const { platform, command, args, env, proxyPath } = input;
   const cwd = input.cwd ? resolve(input.cwd) : process.cwd();
@@ -34,15 +37,17 @@ export function buildMcpProcessLaunch(input: {
   if (platform === "linux") {
     const bwrap = input.executables?.bwrap;
     const prlimit = input.executables?.prlimit;
-    if (bwrap && prlimit) {
+    const ip = input.executables?.ip;
+    if (bwrap && prlimit && ip && input.egressSocketPath && input.egressBridgePath) {
       const sandboxArgs = [
-        "--die-with-parent", "--new-session", "--unshare-user", "--unshare-pid", "--unshare-net",
+        "--die-with-parent", "--new-session", "--unshare-user", "--unshare-pid", "--unshare-net", "--cap-add", "CAP_NET_ADMIN",
         "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--tmpfs", "/tmp", "--tmpfs", "/run",
         "--dir", "/tmp/mcp-home", "--clearenv",
         "--setenv", "PATH", env.PATH ?? "/usr/bin:/bin",
         ...Object.entries(env).flatMap(([key, value]) => ["--setenv", key, value]),
-        "--setenv", "HOME", "/tmp/mcp-home", "--setenv", "TMPDIR", "/tmp",
-        "--chdir", cwd ?? "/tmp", "--", command, ...args
+        "--setenv", "HOME", "/tmp/mcp-home", "--setenv", "TMPDIR", "/tmp", "--setenv", "ELECTRON_RUN_AS_NODE", "1",
+        "--bind", input.egressSocketPath, input.egressSocketPath,
+        "--chdir", cwd, "--", "/bin/sh", "-c", "ip link set lo up && exec \\"$@\\"", "mcp-egress", process.execPath, input.egressBridgePath, input.egressSocketPath, command, ...args
       ];
       return {
         command: process.execPath,
@@ -50,10 +55,10 @@ export function buildMcpProcessLaunch(input: {
         env: proxyEnv,
         cwd,
         sandboxed: true,
-        isolation: "bubblewrap: read-only root, private PID/user/network namespaces, bounded CPU/address-space/file descriptors/file size/process count"
+        isolation: "bubblewrap: read-only root, private PID/user namespaces, network namespace with loopback-only egress bridge, host-side DNS-pinned allowlist proxy, bounded CPU/address-space/file descriptors/file size/process count"
       };
     }
-    if (!input.allowUnsandboxed) throw new Error("Linux stdio MCP isolation requires bubblewrap (bwrap) and prlimit. Install both, or explicitly set BROWSER_MCP_ALLOW_UNSANDBOXED_STDIO=1 to accept an unsandboxed server.");
+    if (!input.allowUnsandboxed) throw new Error("Linux stdio MCP isolation requires bubblewrap, prlimit, iproute2, and an active egress broker. Install the sandbox tools and configure the broker before starting stdio MCP.");
   } else if (platform === "darwin") {
     const sandboxExec = input.executables?.sandboxExec;
     if (sandboxExec) {
@@ -68,8 +73,19 @@ export function buildMcpProcessLaunch(input: {
       };
     }
     if (!input.allowUnsandboxed) throw new Error("macOS stdio MCP isolation requires sandbox-exec. This runtime is unavailable; explicitly set BROWSER_MCP_ALLOW_UNSANDBOXED_STDIO=1 to accept an unsandboxed server.");
+  } else if (platform === "win32" && input.windowsJobScriptPath) {
+    const powershell = join(env.SYSTEMROOT ?? "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
+    if (!existsSync(powershell)) throw new Error("Windows PowerShell is required for MCP Job Object containment.");
+    return {
+      command: powershell,
+      args: ["-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", input.windowsJobScriptPath, command, cwd, ...args],
+      env: proxyEnv,
+      cwd,
+      sandboxed: false,
+      isolation: "Windows Job Object: kill-on-close, active-process limit, per-process CPU time and 8 GiB process/job memory caps; filesystem and network isolation are not provided"
+    };
   } else if (platform === "win32" && !input.allowUnsandboxed) {
-    throw new Error("Windows stdio MCP isolation requires a native AppContainer/Job Object backend, which is not available in this build. Explicitly set BROWSER_MCP_ALLOW_UNSANDBOXED_STDIO=1 to accept an unsandboxed server.");
+    throw new Error("Windows MCP Job Object helper is unavailable. The server was blocked rather than launched without process containment.");
   } else if (platform !== "win32" && platform !== "linux" && platform !== "darwin" && !input.allowUnsandboxed) {
     throw new Error("No supported stdio MCP sandbox backend is available for this platform.");
   }
