@@ -1,4 +1,4 @@
-import { IPC, McpApprovalDecision } from "@browser/shared";
+import { IPC, type McpApprovalDecision } from "@browser/shared";
 
 type PendingApproval = { resolve: (decision: McpApprovalDecision) => void };
 type IpcRegistrar = {
