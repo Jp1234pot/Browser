@@ -20,10 +20,19 @@ server.listen(0, "127.0.0.1", () => {
   if (!address || typeof address === "string") process.exit(70);
   const port = address.port;
   const isPlaywright = /(?:@playwright.*mcp|playwright-mcp)/i.test([command, ...args].join(" "));
-  const childArgs = isPlaywright && !args.some(value => value.startsWith("--proxy-server")) ? [...args, "--proxy-server=http://127.0.0.1:" + port] : args;
+  const proxyUrl = "http://127.0.0.1:" + port;
+  const childArgs = isPlaywright ? (() => {
+    const filtered: string[] = [];
+    for (let i = 0; i < args.length; i++) {
+      if (args[i] === "--proxy-server" || args[i] === "--proxy-bypass") { i++; continue; }
+      if (args[i].startsWith("--proxy-server=") || args[i].startsWith("--proxy-bypass=")) continue;
+      filtered.push(args[i]);
+    }
+    return [...filtered, "--proxy-server=" + proxyUrl, "--proxy-bypass="];
+  })() : args;
   const child = spawn(command, childArgs, {
     cwd: process.cwd(),
-    env: { ...Object.fromEntries(Object.entries(process.env).filter(([key]) => key !== "ELECTRON_RUN_AS_NODE")), HTTP_PROXY: "http://127.0.0.1:" + port, HTTPS_PROXY: "http://127.0.0.1:" + port, http_proxy: "http://127.0.0.1:" + port, https_proxy: "http://127.0.0.1:" + port, NO_PROXY: "", no_proxy: "" },
+    env: { ...Object.fromEntries(Object.entries(process.env).filter(([key]) => key !== "ELECTRON_RUN_AS_NODE")), HTTP_PROXY: proxyUrl, HTTPS_PROXY: proxyUrl, http_proxy: proxyUrl, https_proxy: proxyUrl, PLAYWRIGHT_MCP_PROXY_SERVER: proxyUrl, PLAYWRIGHT_MCP_PROXY_BYPASS: "", NO_PROXY: "", no_proxy: "" },
     stdio: ["pipe", "pipe", "pipe"],
     detached: true
   });
