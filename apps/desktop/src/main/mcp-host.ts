@@ -4,7 +4,7 @@ import { execFileSync } from "node:child_process";
 import { consumeCapability, hashArguments, issueCapability, validateToolArguments } from "./mcp-security";
 import { chmod, mkdir, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 import { IPC, McpApprovalRequest, McpPrimitive, McpRiskKind, McpServerConfig, McpServerState, McpServerStatus, McpToolSummary } from "@browser/shared";
