@@ -51,8 +51,9 @@ async function handle(socket: Socket, allowlist: string[]) {
         if (buffer.length > 32768) { cleanup(); rejectPromise(new Error("Proxy header too large")); }
         else if (buffer.includes("\r\n\r\n")) { cleanup(); resolve(); }
       };
-      const cleanup = () => { socket.off("data", onData); socket.off("data", done); socket.off("error", rejectPromise); };
-      socket.on("data", onData); socket.on("data", done); socket.once("error", rejectPromise);
+      const onClose = () => { cleanup(); rejectPromise(new Error("Proxy client closed")); };
+      const cleanup = () => { socket.off("data", onData); socket.off("data", done); socket.off("error", rejectPromise); socket.off("close", onClose); };
+      socket.on("data", onData); socket.on("data", done); socket.once("error", rejectPromise); socket.once("close", onClose);
       done();
     });
     void first;
@@ -70,11 +71,14 @@ async function handle(socket: Socket, allowlist: string[]) {
     })();
     if (target.port !== 80 && target.port !== 443) throw new Error("Egress is restricted to TCP ports 80 and 443");
     const resolved = await resolvePublic(target.host, allowlist);
+    if (socket.destroyed) return;
     const remote = netConnect({ host: resolved.address, port: target.port });
     upstream = remote;
     remote.on("error", () => socket.destroy());
     await new Promise<void>((resolve, rejectPromise) => { remote.once("connect", resolve); remote.once("error", rejectPromise); });
     if (socket.destroyed) { remote.destroy(); return; }
+    socket.setTimeout(0);
+    remote.setTimeout(0);
     if (isConnect) {
       socket.write("HTTP/1.1 200 Connection Established\r\n\r\n");
       if (rest.length) remote.write(rest);
