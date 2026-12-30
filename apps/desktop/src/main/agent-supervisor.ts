@@ -30,6 +30,8 @@ export type AgentRunLease = {
   recordAssistantOutput(chars: number): number;
   snapshot(): AgentRunSnapshot;
   abort(reason?: string): void;
+  pauseDeadline(): void;
+  resumeDeadline(): void;
   finish(): void;
 };
 
@@ -58,27 +60,34 @@ export class AgentRunSupervisor {
     if (this.active.size >= this.limits.maxActiveRuns) throw new Error("The active agent run limit has been reached.");
     const controller = new AbortController();
     const startedAt = Date.now();
-    const deadlineAt = startedAt + this.limits.deadlineMs;
+    let deadlineAt = startedAt + this.limits.deadlineMs;
+    let pausedAt: number | null = null;
     let toolCalls = 0;
     let toolOutputChars = 0;
     let assistantChars = 0;
     let finished = false;
-    const timer = setTimeout(() => controller.abort("Agent run exceeded its wall-clock budget."), this.limits.deadlineMs);
-    timer.unref?.();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const armDeadline = () => {
+      if (timer) clearTimeout(timer);
+      if (pausedAt !== null || finished) return;
+      timer = setTimeout(() => controller.abort("Agent run exceeded its active-time budget."), Math.max(0, deadlineAt - Date.now()));
+      timer.unref?.();
+    };
     const check = () => {
       if (controller.signal.aborted) throw new Error(String(controller.signal.reason || "Agent run cancelled."));
-      if (Date.now() >= deadlineAt) {
-        controller.abort("Agent run exceeded its wall-clock budget.");
+      if (pausedAt === null && Date.now() >= deadlineAt) {
+        controller.abort("Agent run exceeded its active-time budget.");
         throw new Error(String(controller.signal.reason));
       }
     };
+    armDeadline();
     const lease: AgentRunLease = {
       sessionId,
       runId,
       signal: controller.signal,
       controller,
       startedAt,
-      deadlineAt,
+      get deadlineAt() { return deadlineAt; },
       check,
       recordToolCall: () => {
         check();
@@ -101,10 +110,21 @@ export class AgentRunSupervisor {
       },
       snapshot: () => ({ sessionId, runId, startedAt, deadlineAt, toolCalls, toolOutputChars, assistantChars, aborted: controller.signal.aborted }),
       abort: reason => controller.abort(reason || "Cancelled by user"),
+      pauseDeadline: () => {
+        if (pausedAt !== null || finished) return;
+        pausedAt = Date.now();
+        if (timer) clearTimeout(timer);
+      },
+      resumeDeadline: () => {
+        if (pausedAt === null || finished) return;
+        deadlineAt += Date.now() - pausedAt;
+        pausedAt = null;
+        armDeadline();
+      },
       finish: () => {
         if (finished) return;
         finished = true;
-        clearTimeout(timer);
+        if (timer) clearTimeout(timer);
         this.active.delete(sessionId);
       }
     };
