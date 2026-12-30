@@ -19,6 +19,11 @@ export function setBrowserToolHost(host: {
   closeAgentPage = host.closeAgentPage;
 }
 export function createAgentBrowserPage(url: string) { return createAgentPage(url); }
+export function withBrowserMutationEvidence(tabId: string | undefined, tool: string, action: () => Promise<unknown>) {
+  const page = getActivePage(tabId);
+  if (!page || page.webContents.isDestroyed()) throw new Error("No active browser tab");
+  return withMutationEvidence(page, tool, action);
+}
 export function closeAgentBrowserPage(tabId: string) { return closeAgentPage(tabId); }
 
 const schema = (properties: Record<string, unknown>, required: string[] = []) => ({

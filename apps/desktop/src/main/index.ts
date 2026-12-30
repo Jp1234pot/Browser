@@ -5,6 +5,7 @@ import { BrowserTab, CreateTabOptions, IPC, TabId } from "@browser/shared";
 import { initializeMcpHost, registerMcpIpc, shutdownMcpHost } from "./mcp-host";
 import { registerAgentIpc, shutdownAgent } from "./agent";
 import { setBrowserToolHost } from "./browser-tools";
+import { setNativeBrowserHost } from "./browser-native";
 import { browserSessionPartition } from "./browser-session";
 import { isSafeNavigationUrl } from "./mcp-policy";
 import { addBookmark, autocomplete, closeTab as persistClosedTab, getOpenTabs, initializeStore, listBookmarks, listClosedTabs, listHistory, recordVisit, removeBookmark, saveTabs, shutdownStore, takeClosedTab, updateVisitTitle } from "./store";
@@ -88,9 +89,12 @@ function publishTabs(): void {
   layout();
 }
 
-function safeWebContents(view: WebContentsView, allowPopups = true): void {
+function safeWebContents(view: WebContentsView, allowPopups = true, agent = false): void {
   view.webContents.setWindowOpenHandler(({ url }) => {
-    if (allowPopups && isSafeNavigationUrl(url)) void createTab({ url, active: true });
+    if (allowPopups && isSafeNavigationUrl(url)) {
+      const previousTabId = activeTabId;
+      void createTab({ url, active: true }, undefined, agent).then(tab => { if (agent) agentReturnTabs.set(tab.id, previousTabId); });
+    }
     return { action: "deny" };
   });
   view.webContents.on("will-navigate", (event, url) => {
@@ -99,6 +103,31 @@ function safeWebContents(view: WebContentsView, allowPopups = true): void {
   view.webContents.on("will-redirect", (event, url) => {
     if (!isSafeNavigationUrl(url)) event.preventDefault();
   });
+}
+
+function agentRootTabId(tabId?: TabId): TabId | undefined {
+  let current = tabId;
+  const visited = new Set<TabId>();
+  while (current && !visited.has(current)) {
+    visited.add(current);
+    const parent = agentReturnTabs.get(current);
+    if (!parent || !tabs.get(parent)?.state.agent) return current;
+    current = parent;
+  }
+  return current;
+}
+function closeAgentTabTree(tabId: TabId): TabId | null {
+  const tab = tabs.get(tabId);
+  if (!tab?.state.agent) return activeTabId;
+  for (const [childId, parentId] of [...agentReturnTabs]) if (parentId === tabId) closeAgentTabTree(childId);
+  const restoreTabId = agentReturnTabs.get(tabId) ?? null;
+  agentReturnTabs.delete(tabId);
+  window.contentView.removeChildView(tab.view);
+  tab.view.webContents.close();
+  tabs.delete(tabId);
+  void Promise.all([tab.session.clearStorageData(), tab.session.clearCache()]).catch(() => undefined);
+  if (activeTabId === tabId) activeTabId = restoreTabId && tabs.has(restoreTabId) ? restoreTabId : [...tabs.values()].find(item => item.state.agent)?.state.id ?? null;
+  return activeTabId;
 }
 
 async function createTab(options: CreateTabOptions = {}, restored?: { id: string; title: string }, agent = false): Promise<BrowserTab> {
@@ -126,9 +155,10 @@ async function createTab(options: CreateTabOptions = {}, restored?: { id: string
     active: false,
     ...(agent ? { agent: true } : {})
   };
+  if (agent) agentReturnTabs.set(id, activeTabId);
   tabs.set(id, { state, view, session: ses });
   window.contentView.addChildView(view);
-  safeWebContents(view, !agent);
+  safeWebContents(view, true, agent);
   view.webContents.on("page-title-updated", (_event, title) => {
     state.title = title;
     if (!agent) updateVisitTitle(state.url, title);
@@ -322,19 +352,42 @@ async function createWindow(): Promise<void> {
       return tab.id;
     },
     closeAgentPage: async (tabId: string) => {
-      const tab = tabs.get(tabId);
-      if (!tab?.state.agent) return;
-      const restoreTabId = agentReturnTabs.get(tabId);
-      agentReturnTabs.delete(tabId);
-      window.contentView.removeChildView(tab.view);
-      tab.view.webContents.close();
-      tabs.delete(tabId);
-      void Promise.all([tab.session.clearStorageData(), tab.session.clearCache()]).catch(() => undefined);
-      if (activeTabId === tabId) activeTabId = restoreTabId && tabs.has(restoreTabId) ? restoreTabId : tabs.keys().next().value ?? null;
+      closeAgentTabTree(tabId);
       if (!activeTabId) await createTab();
       else tabs.get(activeTabId)?.view.webContents.focus();
       persistTabs();
       publishTabs();
+    }
+  });
+  setNativeBrowserHost({
+    getActivePage: (tabId?: string) => {
+      const active = tabId ? tabs.get(tabId) : (() => {
+        const current = tabs.get(activeTabId ?? "");
+        return current && current.state.agent ? current : [...tabs.values()].find(item => item.state.agent);
+      })();
+      return active?.state.agent ? { state: active.state, webContents: active.view.webContents } : undefined;
+    },
+    createAgentPage: async (url: string) => {
+      const previousTabId = activeTabId;
+      const tab = await createTab({ url, active: true }, undefined, true);
+      agentReturnTabs.set(tab.id, previousTabId);
+      return tab.id;
+    },
+    closeAgentPage: async (tabId: string) => {
+      closeAgentTabTree(tabId);
+      if (activeTabId) tabs.get(activeTabId)?.view.webContents.focus();
+      publishTabs();
+    },
+    listAgentPages: (tabId?: string) => {
+      const root = agentRootTabId(tabId);
+      return snapshot().filter(tab => tab.agent && agentRootTabId(tab.id) === root);
+    },
+    activateAgentPage: (tabId: string) => {
+      const tab = tabs.get(tabId);
+      if (!tab?.state.agent) throw new Error("Unknown Agent tab.");
+      activeTabId = tabId;
+      publishTabs();
+      tab.view.webContents.focus();
     }
   });
   window.on("resize", layout);

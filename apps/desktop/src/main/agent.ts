@@ -5,7 +5,8 @@ import { appendFile, chmod, mkdir, readFile, readdir, rename, stat, unlink, writ
 import { join } from "node:path";
 import type { AgentEvent, AgentToolCall, LlmConfig } from "@browser/shared";
 import { callMcpTool, getMcpServers, getMcpToolDomain } from "./mcp-host";
-import { browserTools, browserToolDomain, callBrowserTool, getActiveBrowserTabId, getActiveBrowserPageUrl, createAgentBrowserPage, closeAgentBrowserPage } from "./browser-tools";
+import { browserTools, browserToolDomain, callBrowserTool, getActiveBrowserTabId, getActiveBrowserPageUrl, createAgentBrowserPage, closeAgentBrowserPage, withBrowserMutationEvidence } from "./browser-tools";
+import { nativeBrowserTools, callNativeBrowserTool, getNativeBrowserTabId, nativeBrowserToolDomain, isNativeBrowserTool } from "./browser-native";
 import { createLlmClient, type ModelTool } from "./llm-client";
 import { isMcpToolEnabled } from "./store";
 import { consumeCapability, hashArguments, issueCapability, HashChainTrace, RunCircuitBreaker, quarantineToolData, revokeCapabilities } from "./mcp-security";
@@ -23,7 +24,7 @@ const runContext = new AsyncLocalStorage<AgentCassette | undefined>();
 let surfaces: () => Electron.WebContents[] = () => [];
 const CONFIG_FILE = () => join(app.getPath("userData"), "llm-config.enc");
 const MAX_TURNS = 8;
-const MAX_TOOL_CALLS_PER_TURN = 12;
+const MAX_TOOL_CALLS_PER_TURN = 20;
 const MAX_TOOL_OUTPUT = 24000;
 const MAX_USER_MESSAGE = 16000;
 const MAX_TOOL_ARGUMENTS = 64000;
@@ -104,10 +105,15 @@ function modelSchema(value: unknown, depth = 0): Record<string, unknown> {
   return result;
 }
 function toolBindings(agentTabId: string): ToolBinding[] {
-  const bindings: ToolBinding[] = browserTools.map(tool => ({
-    modelName: tool.name, name: tool.name, domain: browserToolDomain(agentTabId), targetTabId: agentTabId,
-    annotations: tool.annotations, schema: tool.input_schema, description: tool.description
-  }));
+  const bindings: ToolBinding[] = [...browserTools.filter(tool => !["browser_navigate", "browser_click", "browser_fill"].includes(tool.name)), ...nativeBrowserTools].map(tool => {
+    const usesAgentTab = tool.name !== "ask_human";
+    const targetTabId = usesAgentTab ? getNativeBrowserTabId(agentTabId) : agentTabId;
+    return {
+      modelName: tool.name, name: tool.name,
+      domain: usesAgentTab ? nativeBrowserToolDomain(targetTabId) : browserToolDomain(agentTabId),
+      targetTabId, annotations: tool.annotations, schema: tool.input_schema, description: tool.description
+    };
+  });
   for (const server of getMcpServers()) {
     if (!server.enabled || server.status !== "connected") continue;
     for (const primitive of server.primitives.filter(item => item.kind === "tool" && item.enabled === true)) {
@@ -296,9 +302,21 @@ async function executeBinding(binding: ToolBinding, args: Record<string, unknown
       const call = callMcpTool(binding.serverId, binding.name, args, controller.signal, getActiveBrowserPageUrl(binding.targetTabId), callId, { runId, token: capability });
       return await Promise.race([call, stopped]);
     }
+    if (!binding.serverId && binding.name !== "ask_human") {
+      const currentTabId = getNativeBrowserTabId(binding.targetTabId);
+      if (currentTabId !== binding.targetTabId || nativeBrowserToolDomain(currentTabId) !== binding.domain) throw new Error("The selected Agent tab or origin changed after tool authorization. Request the action again.");
+    }
     if (!consumeCapability(capability, { runId, origin: binding.domain, toolNamespace: "browser:" + binding.name, argsHash: hashArguments(args) })) throw new Error("Tool call capability is invalid, expired, or already consumed.");
     if (binding.name === "ask_human") return await humanQuestions.ask(runId, callId, String(args.question ?? ""), controller.signal, notice => emit({ type: "human-question", ...notice }));
-    const call = callBrowserTool(binding.name, args, controller.signal, binding.targetTabId, binding.domain);
+    let call: Promise<unknown>;
+    if (isNativeBrowserTool(binding.name)) {
+      const nativeCall = () => callNativeBrowserTool(binding.name, args, controller.signal, binding.targetTabId);
+      call = binding.name === "browser_tabs" || binding.name === "browser_hover"
+        ? nativeCall()
+        : withBrowserMutationEvidence(binding.targetTabId, binding.name, nativeCall);
+    } else {
+      call = callBrowserTool(binding.name, args, controller.signal, binding.targetTabId, binding.domain);
+    }
     return await Promise.race([call, stopped]);
   } finally {
     clearTimeout(timer);
