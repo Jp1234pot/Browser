@@ -26,7 +26,7 @@ function resolveRuntimeDirectories(paths: string[], homeRoot: string | undefined
     const insideCache = basename(resolved) === "ms-playwright" && cacheRoots.some(root => resolved === root);
     const insideWorkspace = within(resolved, workspaceRoot);
     const insideSystem = standardRoots.some(root => within(resolved, root));
-    if (!insideCache && !insideWorkspace && !insideSystem) throw new Error("MCP runtime cache must be a narrow browser-cache directory inside the selected workspace, user cache, or a standard system runtime.");
+    if (!insideCache && !insideWorkspace && !insideSystem) throw new Error("MCP runtime cache must be a narrow directory dedicated to browser data inside the selected workspace, user cache, or a standard system runtime.");
     return resolved;
   });
 }
