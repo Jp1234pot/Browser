@@ -1,4 +1,4 @@
-import { createServer, type Server, type Socket } from "node:net";
+import { createServer, type Server, type Socket, isIP } from "node:net";
 import { lookup } from "node:dns/promises";
 import { connect as tlsConnect } from "node:tls";
 import { connect as netConnect } from "node:net";
@@ -8,11 +8,11 @@ import { matchesDomain } from "./mcp-policy";
 
 const PRIVATE_V4 = /^(?:0\.|10\.|127\.|169\.254\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.|100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.|198\.(?:18|19)\.)/;
 export function isPublicEgressAddress(address: string) {
-  if (address.includes(":")) {
-    const value = address.toLowerCase().split("%")[0];
-    return value !== "::1" && value !== "::" && !value.startsWith("fc") && !value.startsWith("fd") && !/^fe[89ab]/.test(value) && !value.startsWith("::ffff:127.") && !value.startsWith("::ffff:10.") && !value.startsWith("::ffff:192.168.");
-  }
-  return !PRIVATE_V4.test(address) && address !== "255.255.255.255";
+  if (isIP(address) === 4) return !PRIVATE_V4.test(address) && address !== "255.255.255.255";
+  if (isIP(address) !== 6) return false;
+  const value = address.toLowerCase().split("%")[0];
+  if (value.startsWith("::ffff:")) return isPublicEgressAddress(value.slice(7));
+  return value !== "::1" && value !== "::" && !value.startsWith("fc") && !value.startsWith("fd") && !/^fe[89ab]/.test(value) && !value.startsWith("ff") && !value.startsWith("2001:db8:");
 }
 function permitted(host: string, allowlist: string[]) {
   return allowlist.some(rule => matchesDomain("https://" + host, rule));
@@ -58,6 +58,7 @@ async function handle(socket: Socket, allowlist: string[]) {
       if (url.protocol !== "http:" || url.username || url.password) throw new Error("Only absolute HTTP proxy requests are accepted");
       return { host: url.hostname, port: Number(url.port || 80), path: url.pathname + url.search };
     })();
+    if (target.port !== 80 && target.port !== 443) throw new Error("Egress is restricted to TCP ports 80 and 443");
     const resolved = await resolvePublic(target.host, allowlist);
     const upstream = netConnect({ host: resolved.address, port: target.port });
     await new Promise<void>((resolve, rejectPromise) => { upstream.once("connect", resolve); upstream.once("error", rejectPromise); });
@@ -66,7 +67,7 @@ async function handle(socket: Socket, allowlist: string[]) {
       if (rest.length) upstream.write(rest);
       socket.pipe(upstream); upstream.pipe(socket);
     } else {
-      const requestLines = lines.slice(1).filter(Boolean).filter(line => !/^proxy-authorization:/i.test(line));
+      const requestLines = lines.slice(1).filter(Boolean).filter(line => !/^(?:proxy-authorization|proxy-connection|host):/i.test(line));
       const hostHeader = "Host: " + target.host + (target.port === 80 ? "" : ":" + target.port);
       const output = [match[1] + " " + target.path + " HTTP/1.1", hostHeader, ...requestLines, "", ""].join("\r\n");
       upstream.write(output);
