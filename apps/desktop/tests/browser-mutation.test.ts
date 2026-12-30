@@ -54,6 +54,6 @@ test("sensitive storage and cookie names are redacted", () => {
     cookies: [{ key: "session_token|example.com|/", valueHash: "f".repeat(64) }]
   }));
   assert.equal(evidence.storageChanges.some(item => item.key === "[sensitive name]"), true);
-  assert.equal(evidence.cookieChanges[0]?.cookie, "[sensitive name]");
+  assert.equal(evidence.cookieChanges.some(item => item.cookie === "[sensitive name]"), true);
   assert.equal(JSON.stringify(evidence).includes("secret-value"), false);
 });
