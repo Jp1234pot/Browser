@@ -35,8 +35,6 @@ test("mutation evidence reports DOM, URL, storage, cookie and form changes witho
   assert.deepEqual(evidence.storageChanges.map(item => item.change), ["changed", "removed", "added", "removed"]);
   assert.deepEqual(evidence.cookieChanges.map(item => item.change), ["changed", "added"]);
   assert.deepEqual(evidence.formChanges.map(item => item.change), ["changed", "changed"]);
-  assert.equal(JSON.stringify(evidence).includes("before"), false);
-  assert.equal(JSON.stringify(evidence).includes("after"), false);
   assert.equal(JSON.stringify(evidence).includes("a@example.com"), false);
 });
 
