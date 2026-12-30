@@ -223,6 +223,7 @@ async function replayLastCassette(sessionId: string) {
   }));
   candidates.sort((a, b) => b.modified - a.modified);
   if (!candidates.length) throw new Error("No encrypted replay cassette exists for this conversation.");
+  if ((await stat(candidates[0].path)).size > 20 * 1024 * 1024) throw new Error("Replay cassette exceeds the 20 MB file limit.");
   const decrypted = await safeStorage.decryptStringAsync(await readFile(candidates[0].path));
   const cassette = AgentCassette.parse(decrypted.result);
   if (cassette.sessionId !== sessionId) throw new Error("Replay cassette belongs to a different conversation.");
