@@ -91,6 +91,7 @@ function ToolCard({ item, onApprove }: { item: TimelineItem; onApprove: (item: T
       <summary className="cursor-pointer font-medium text-sky-200">Observed browser changes</summary>
       <div className="mt-2 space-y-1 text-[10px] text-slate-300">
         <p>URL: {item.mutationEvidence.urlChanged ? "changed" : "unchanged"}</p>
+        <p>Title: {item.mutationEvidence.titleChanged ? "changed" : "unchanged"}</p>
         <p>DOM: {item.mutationEvidence.domChanged ? "changed" : "unchanged"} · Elements: {item.mutationEvidence.elementsBefore} → {item.mutationEvidence.elementsAfter}</p>
         {item.mutationEvidence.domTruncated && <p className="text-amber-300">DOM fingerprint used a truncated document snapshot.</p>}
         {item.mutationEvidence.storageChanges.map((change, index) => <p key={"s" + index}>Storage {change.change}: {change.area}.{change.key}</p>)}
