@@ -46,9 +46,10 @@ export function browserToolDomain(tabId?: string) {
 }
 async function captureMutationSnapshot(page: ActivePage): Promise<MutationSnapshot> {
   const raw = await page.webContents.executeJavaScript(`(() => {
-    const readStorage = storage => {
+    const readStorage = name => {
       const result = {};
       try {
+        const storage = window[name];
         for (let i = 0; i < Math.min(storage.length, 256); i++) {
           const key = storage.key(i);
           if (key !== null) result[key] = (storage.getItem(key) || "").slice(0, 8192);
@@ -70,8 +71,8 @@ async function captureMutationSnapshot(page: ActivePage): Promise<MutationSnapsh
       html: html.slice(0, 1000000),
       domTruncated: html.length > 1000000,
       elementCount: document.querySelectorAll("*").length,
-      localStorage: readStorage(window.localStorage),
-      sessionStorage: readStorage(window.sessionStorage),
+      localStorage: readStorage("localStorage"),
+      sessionStorage: readStorage("sessionStorage"),
       forms
     };
   })()`);
