@@ -158,7 +158,7 @@ async function handle(socket: Socket, allowlist: string[]) {
       socket.on("data", onHandshake);
       if (rest.length) onHandshake(rest);
     } else {
-      const requestLines = lines.slice(1).filter(Boolean).filter(line => !/^(?:proxy-authorization|proxy-connection|host):/i.test(line));
+      const requestLines = lines.slice(1).filter(Boolean).filter(line => !/^(?:proxy-authorization|proxy-connection|host|connection|keep-alive):/i.test(line));
       const hostHeader = "Host: " + target.host + (target.port === 80 ? "" : ":" + target.port);
       const output = [match[1] + " " + (target.path ?? "/") + " HTTP/1.1", hostHeader, ...requestLines, "", ""].join("\r\n");
       remote.write(output);
