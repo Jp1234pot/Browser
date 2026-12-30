@@ -638,7 +638,7 @@ export function registerAgentIpc(assertTrusted: (event: Electron.IpcMainInvokeEv
       "Plan: " + task.planSteps.map(step => step.id + " " + step.tool + " [" + step.status + "]").join("; "),
       "Visited URLs: " + task.visitedUrls.join(", "),
       "Last error: " + (task.lastError ? task.lastError.code + ": " + task.lastError.message : "none"),
-      "Recorded checkpoints: " + task.pendingCheckpoints.map(item => item.kind + " for " + item.target + " (previous decision: " + item.status + "; obtain fresh approval before any repeat)").join("; "),
+      "Recorded checkpoints: " + task.pendingCheckpoints.map(item => item.kind + " for " + item.target + (item.status === "denied" ? " (previously denied; do not repeat unless the user explicitly re-authorizes)" : " (previous decision: " + item.status + "; obtain fresh approval before any repeat)")).join("; "),
       "Re-inspect the current page and verify completed work before continuing. Never repeat an irreversible action solely because its previous result is uncertain."
     ].join("\n");
     if (!sessions.has(sessionId)) sessions.set(sessionId, { messages: [] });
