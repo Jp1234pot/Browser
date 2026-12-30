@@ -47,3 +47,13 @@ test("unchanged state reports no mutation and carries DOM truncation", () => {
   assert.equal(evidence.formChanges.length, 0);
   assert.equal(evidence.domTruncated, true);
 });
+
+test("sensitive storage and cookie names are redacted", () => {
+  const evidence = buildMutationEvidence("browser_click", snapshot(), snapshot({
+    localStorage: { api_key: "secret-value" },
+    cookies: [{ key: "session_token|example.com|/", valueHash: "f".repeat(64) }]
+  }));
+  assert.equal(evidence.storageChanges.some(item => item.key === "[sensitive name]"), true);
+  assert.equal(evidence.cookieChanges[0]?.cookie, "[sensitive name]");
+  assert.equal(JSON.stringify(evidence).includes("secret-value"), false);
+});
