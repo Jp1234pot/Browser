@@ -196,9 +196,9 @@ async function snapshot(page: Page, args: Record<string, unknown>) {
       })()`) as { interactive: unknown[]; [key: string]: unknown };
       if (frame.url !== frameUrl) throw new Error("Frame navigated while snapshot was being collected.");
       remainingNodes -= result.interactive.length;
-      output.push({ frameIndex, frameUrl, ...provenance(frameUrl, main.url, depth), ...result });
+      output.push({ frameIndex, ...provenance(frameUrl, main.url, depth), ...result });
     } catch (error) {
-      output.push({ frameIndex, frameUrl, ...provenance(frameUrl, main.url, depth), unavailable: true, reason: String(error).slice(0,300) });
+      output.push({ frameIndex, ...provenance(frameUrl, main.url, depth), unavailable: true, reason: String(error).slice(0,300) });
     }
   }
   return { title: page.state.title, url: page.state.url, frameCount: output.length, nodeCount: maxNodes - remainingNodes, truncatedFrames: Math.max(0, main.framesInSubtree.length - output.length), frames: output };
