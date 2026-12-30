@@ -79,12 +79,12 @@ export function buildMcpProcessLaunch(input: {
       for (const mount of runtimeMounts) runtimeMountArgs.push("--dir", mount.target, "--ro-bind", mount.source, mount.target);
       const sandboxPath = ["/usr/local/sbin", "/usr/local/bin", "/usr/sbin", "/usr/bin", "/sbin", "/bin", "/workspace/node_modules/.bin", ...runtimeMounts.map(mount => mount.target + "/bin"), dirname(sandboxCommand), dirname(sandboxBridge ?? "/bin/node"), ip ? dirname(ip) : ""].filter(Boolean).join(":");
       const sandboxArgs = [
-        "--die-with-parent", "--new-session", "--unshare-user", "--unshare-pid", "--unshare-net", "--cap-add", "CAP_NET_ADMIN",
+        "--die-with-parent", "--new-session", "--unshare-user", "--unshare-pid", "--unshare-net", "--unshare-ipc", "--unshare-uts", "--cap-add", "CAP_NET_ADMIN",
         "--ro-bind", "/", "/", "--tmpfs", "/workspace", "--ro-bind", workspaceRoot, "/workspace",
         ...runtimeMountArgs,
         "--dir", "/runtime/egress", "--ro-bind", input.egressSocketDir, "/runtime/egress",
         "--tmpfs", "/home", "--tmpfs", "/root", "--tmpfs", "/tmp", "--tmpfs", "/run", "--tmpfs", "/var/tmp",
-        "--tmpfs", "/var/log", "--tmpfs", "/var/cache", "--tmpfs", "/var/lib", "--tmpfs", "/var/spool",
+        "--tmpfs", "/var/log", "--tmpfs", "/var/cache", "--tmpfs", "/var/lib", "--tmpfs", "/var/spool", "--tmpfs", "/var/opt", "--tmpfs", "/srv",
         "--tmpfs", "/mnt", "--tmpfs", "/media", "--dev", "/dev", "--proc", "/proc",
         "--dir", "/tmp/mcp-home",
         "--clearenv", "--setenv", "PATH", sandboxPath,
@@ -94,7 +94,7 @@ export function buildMcpProcessLaunch(input: {
       ];
       return {
         command: process.execPath,
-        args: [proxyPath, prlimit, "--as=17179869184", "--nofile=64", "--fsize=102400", "--nproc=64", "--", bwrap, ...sandboxArgs],
+        args: [proxyPath, prlimit, "--as=17179869184", "--nofile=1024", "--fsize=102400", "--nproc=256", "--", bwrap, ...sandboxArgs],
         env: proxyEnv,
         cwd,
         sandboxed: true,
