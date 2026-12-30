@@ -43,8 +43,6 @@ export type AgentEvent =
   | { type: "status"; message: string }
   | { type: "tool-start"; call: AgentToolCall; domain: string }
   | { type: "approval"; approvalId: string; call: AgentToolCall; domain: string; reason: string }
-  | { type: "mcp-approval"; approvalId: string; serverId: string; toolName: string; targetUrl?: string; targetOrigin?: string; risk: string; reason: string; allowSession: boolean }
-  | { type: "mcp-approval-ended"; approvalId: string; code: string; message: string }
   | { type: "tool-result"; callId: string; result: unknown; durationMs: number; error?: string }
   | { type: "done" }
   | { type: "error"; message: string };
