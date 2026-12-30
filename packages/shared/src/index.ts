@@ -66,6 +66,7 @@ export interface AgentTaskInfo {
   taskId: string;
   sessionId: string;
   runId: string;
+  goal: string;
   status: "running" | "interrupted" | "completed" | "failed" | "cancelled" | "turn-limit";
   planSteps: Array<{ id: string; tool: string; argsHash: string; status: "planned" | "running" | "completed" | "denied" | "failed"; attempts: number; updatedAt: number }>;
   completedStepIds: string[];
