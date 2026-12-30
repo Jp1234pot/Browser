@@ -31,6 +31,7 @@ export function buildMcpProcessLaunch(input: {
   egressSocketDir?: string;
   egressBridgePath?: string;
   runtimePaths?: string[];
+  runtimeDirectories?: string[];
   windowsJobScriptPath?: string;
 }): McpProcessLaunch {
   const { platform, command, args, env, proxyPath } = input;
@@ -58,7 +59,7 @@ export function buildMcpProcessLaunch(input: {
         }
         return undefined;
       };
-      const runtimeCandidates = (input.runtimePaths ?? [process.execPath, input.egressBridgePath]).filter(path => path && existsSync(path)).map(path => realpathSync(path)).filter(path => !standardRoots.some(root => within(path, root)) && !within(path, workspaceRoot)).map(path => dirname(path));
+      const runtimeCandidates = [...(input.runtimePaths ?? [process.execPath, input.egressBridgePath]).filter(path => path && existsSync(path)).map(path => realpathSync(path)).filter(path => !standardRoots.some(root => within(path, root)) && !within(path, workspaceRoot)).map(path => dirname(path)), ...(input.runtimeDirectories ?? []).filter(path => existsSync(path)).map(path => realpathSync(path)).filter(path => !standardRoots.some(root => within(path, root)) && !within(path, workspaceRoot))];
       const nodeRoot = nodeRuntimeRoot(commandPath);
       if (nodeRoot && !runtimeCandidates.includes(nodeRoot)) runtimeCandidates.push(nodeRoot);
       const runtimeDirs = [...new Set(runtimeCandidates)];
@@ -74,6 +75,8 @@ export function buildMcpProcessLaunch(input: {
       const bridgeRealPath = input.egressBridgePath && existsSync(input.egressBridgePath) ? realpathSync(input.egressBridgePath) : input.egressBridgePath;
       const sandboxBridge = bridgeRealPath ? mapPath(bridgeRealPath) : input.egressBridgePath!;
       const sandboxSocketPath = "/runtime/egress/" + basename(input.egressSocketPath);
+      const browserCacheSource = input.runtimeDirectories?.[0] && existsSync(input.runtimeDirectories[0]) ? realpathSync(input.runtimeDirectories[0]) : undefined;
+      const browserCacheTarget = browserCacheSource ? mapPath(browserCacheSource) : "/tmp/mcp-home/.cache/ms-playwright";
       const sandboxProcessExec = mapPath(realpathSync(process.execPath));
       const runtimeMountArgs: string[] = ["--tmpfs", "/runtime"];
       for (const mount of runtimeMounts) runtimeMountArgs.push("--dir", mount.target, "--ro-bind", mount.source, mount.target);
@@ -88,8 +91,8 @@ export function buildMcpProcessLaunch(input: {
         "--tmpfs", "/mnt", "--tmpfs", "/media", "--dev", "/dev", "--proc", "/proc",
         "--dir", "/tmp/mcp-home",
         "--clearenv", "--setenv", "PATH", sandboxPath,
-        ...Object.entries(env).filter(([key]) => key !== "PATH").flatMap(([key, value]) => ["--setenv", key, value]),
-        "--setenv", "HOME", "/tmp/mcp-home", "--setenv", "TMPDIR", "/tmp", "--setenv", "ELECTRON_RUN_AS_NODE", "1",
+        ...Object.entries(env).filter(([key]) => key !== "PATH" && key !== "PLAYWRIGHT_BROWSERS_PATH").flatMap(([key, value]) => ["--setenv", key, value]),
+        "--setenv", "HOME", "/tmp/mcp-home", "--setenv", "TMPDIR", "/tmp", "--setenv", "PLAYWRIGHT_BROWSERS_PATH", browserCacheTarget, "--setenv", "ELECTRON_RUN_AS_NODE", "1",
         "--chdir", "/workspace", "--", "/bin/sh", "-c", "ip link set lo up && exec \"$@\"", "mcp-egress", sandboxProcessExec, sandboxBridge, sandboxSocketPath, sandboxCommand, ...args
       ];
       return {
