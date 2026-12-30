@@ -152,7 +152,7 @@ test("circuit breaker stops repeated calls and hash-chain traces verify tamperin
 
 
 test("MCP endpoint guard blocks private and link-local IP literals", () => {
-  for (const value of ["https://10.0.0.8", "https://172.16.0.1", "https://192.168.1.10", "https://169.254.169.254", "https://[fd00::1]", "https://[fe80::1]"]) {
+  for (const value of ["https://0.0.0.0", "https://10.0.0.8", "https://127.0.0.2", "https://172.16.0.1", "https://192.0.0.1", "https://192.168.1.10", "https://169.254.169.254", "https://100.64.0.1", "https://198.18.0.1", "https://224.0.0.1", "https://240.0.0.1", "https://[fd00::1]", "https://[fe80::1]", "https://[2001:db8::1]"]) {
     assert.equal(isUnsafeMcpIpLiteral(value), true, value);
   }
   for (const value of ["https://127.0.0.1:3000", "https://[::1]:3000", "https://example.com"]) {
