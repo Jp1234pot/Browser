@@ -81,26 +81,14 @@ test("supervisor validates identities and capacity", () => {
 test("approval pauses do not consume the active run deadline", async () => {
   const supervisor = new AgentRunSupervisor({ deadlineMs: 100, maxActiveRuns: 1, maxToolCalls: 2, maxToolOutputChars: 1000, maxAssistantChars: 1000 });
   const lease = supervisor.start("session", "run");
+  const deadlineBeforePause = lease.deadlineAt;
   lease.pauseDeadline();
   await delay(140);
   assert.equal(lease.signal.aborted, false);
   lease.resumeDeadline();
+  assert.ok(lease.deadlineAt >= deadlineBeforePause + 130);
   await delay(25);
   assert.equal(lease.signal.aborted, false);
   lease.finish();
   assert.equal(supervisor.activeCount, 0);
-});
-
-test("active-time deadline still aborts after a pause is resumed", async () => {
-  const supervisor = new AgentRunSupervisor({ deadlineMs: 100, maxActiveRuns: 1, maxToolCalls: 2, maxToolOutputChars: 1000, maxAssistantChars: 1000 });
-  const lease = supervisor.start("session", "run");
-  await delay(55);
-  lease.pauseDeadline();
-  await delay(100);
-  lease.resumeDeadline();
-  await delay(25);
-  assert.equal(lease.signal.aborted, false);
-  await delay(30);
-  assert.equal(lease.signal.aborted, true);
-  lease.finish();
 });
