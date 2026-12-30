@@ -95,6 +95,8 @@ export function buildMcpProcessLaunch(input: {
       const sandboxSocketPath = "/runtime/egress/" + basename(input.egressSocketPath);
       const browserCacheSource = safeRuntimeDirectories[0];
       const browserCacheTarget = browserCacheSource ? mapPath(browserCacheSource) : "/tmp/mcp-home/.cache/ms-playwright";
+      const sensitiveDirectoryMasks = ["/sys", "/etc/ssh", "/etc/ssl/private", "/etc/NetworkManager/system-connections", "/etc/wireguard", "/etc/letsencrypt", "/etc/ppp", "/etc/credstore", "/etc/credstore.encrypted"].filter(path => existsSync(path) && statSync(path).isDirectory()).flatMap(path => ["--tmpfs", path]);
+      const sensitiveFileMasks = ["/etc/shadow", "/etc/gshadow", "/etc/sudoers", "/etc/machine-id", "/etc/krb5.keytab"].filter(path => existsSync(path) && statSync(path).isFile()).flatMap(path => ["--ro-bind", "/dev/null", path]);
       const sandboxProcessExec = mapPath(realpathSync(process.execPath));
       const runtimeMountArgs: string[] = ["--tmpfs", "/runtime"];
       for (const mount of runtimeMounts) runtimeMountArgs.push("--dir", mount.target, "--ro-bind", mount.source, mount.target);
@@ -103,10 +105,11 @@ export function buildMcpProcessLaunch(input: {
         "--die-with-parent", "--new-session", "--unshare-user", "--unshare-pid", "--unshare-net", "--unshare-ipc", "--unshare-uts", "--cap-add", "CAP_NET_ADMIN",
         "--ro-bind", "/", "/", "--tmpfs", "/workspace", "--ro-bind", workspaceRoot, "/workspace",
         ...runtimeMountArgs,
+        ...sensitiveDirectoryMasks,
         "--dir", "/runtime/egress", "--ro-bind", input.egressSocketDir, "/runtime/egress",
         "--tmpfs", "/home", "--tmpfs", "/root", "--tmpfs", "/tmp", "--tmpfs", "/run", "--tmpfs", "/var/tmp",
         "--tmpfs", "/var/log", "--tmpfs", "/var/cache", "--tmpfs", "/var/lib", "--tmpfs", "/var/spool", "--tmpfs", "/srv",
-        "--tmpfs", "/mnt", "--tmpfs", "/media", "--dev", "/dev", "--proc", "/proc",
+        "--tmpfs", "/mnt", "--tmpfs", "/media", "--dev", "/dev", ...sensitiveFileMasks, "--proc", "/proc",
         "--dir", "/tmp/mcp-home",
         "--clearenv", "--setenv", "PATH", sandboxPath,
         ...Object.entries(env).filter(([key]) => key !== "PATH" && key !== "PLAYWRIGHT_BROWSERS_PATH").flatMap(([key, value]) => ["--setenv", key, value]),
