@@ -5,7 +5,10 @@ const initial = { name: "", transport: "stdio" as McpTransportKind, command: "",
 function safeMcpPreview(value: unknown, key = "", depth = 0): unknown {
   if (/(token|secret|password|api[-_]?key|authorization|cookie|credential|session)/i.test(key)) return "[redacted]";
   if (key === "dataUrl") return "[image omitted]";
-  if (typeof value === "string") return value.length > 1200 ? value.slice(0, 1200) + "…[truncated]" : value;
+  if (typeof value === "string") {
+    const safe = value.replace(/Bearer\s+\S+/gi, "Bearer [redacted]").replace(/((?:token|secret|password|api[-_]?key|authorization|cookie)\s*[:=]\s*)[^\s,;]+/gi, "$1[redacted]");
+    return safe.length > 1200 ? safe.slice(0, 1200) + "…[truncated]" : safe;
+  }
   if (value == null || typeof value === "number" || typeof value === "boolean") return value;
   if (depth >= 4) return "[nested value omitted]";
   if (Array.isArray(value)) return value.slice(0, 16).map(item => safeMcpPreview(item, key, depth + 1));
