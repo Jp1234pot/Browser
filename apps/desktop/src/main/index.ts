@@ -138,7 +138,7 @@ async function createTab(options: CreateTabOptions = {}, restored?: { id: string
   });
   view.webContents.on("did-navigate", (_event, url) => {
     state.url = url;
-    recordVisit(url, state.title || url);
+    if (!restoringTabs) recordVisit(url, state.title || url);
     state.canGoBack = view.webContents.navigationHistory.canGoBack();
     state.canGoForward = view.webContents.navigationHistory.canGoForward();
     publishTabs();
