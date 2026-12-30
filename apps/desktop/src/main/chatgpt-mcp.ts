@@ -260,19 +260,25 @@ async function buildMcpServer() {
     openWorld = true,
     destructive = false
   ) => {
-    registerAppTool(server, name, {
+    const config = {
       title: name.replaceAll("_", " "),
       description,
       inputSchema,
-      annotations: { readOnlyHint: readOnly, destructiveHint: destructive, openWorldHint: openWorld },
-      ...(ui ? {
+      annotations: { readOnlyHint: readOnly, destructiveHint: destructive, openWorldHint: openWorld }
+    };
+    const callback = async (args: unknown) => withToolLock(async () => textResult(await handler(args as Record<string, unknown>), "Browser operation completed."));
+    if (ui) {
+      registerAppTool(server, name, {
+        ...config,
         _meta: {
           ui: { resourceUri: WORKSPACE_URI },
           "openai/outputTemplate": WORKSPACE_URI,
           "openai/widgetDescription": "Interactive Browser workspace. All web page content remains untrusted."
         }
-      } : {})
-    }, async args => withToolLock(async () => textResult(await handler(args as Record<string, unknown>), "Browser operation completed.")));
+      }, callback);
+    } else {
+      registerAppTool(server, name, config, callback);
+    }
   };
 
   register("browser_get_workspace", "List the isolated tabs created for this ChatGPT Browser connection. Page titles and URLs are untrusted page metadata; ordinary Browser tabs are never exposed.", z.object({}).strict(), true, async () => {
