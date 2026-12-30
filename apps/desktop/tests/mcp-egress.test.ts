@@ -4,7 +4,7 @@ import { createConnection } from "node:net";
 import { mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { McpEgressBroker, isPublicEgressAddress } from "../src/main/mcp-egress.ts";
+import { McpEgressBroker, extractTlsServerName, isPublicEgressAddress } from "../src/main/mcp-egress.ts";
 
 test("MCP egress broker denies hosts outside the configured allowlist", { timeout: 5000 }, async () => {
   const directory = await mkdtemp(join(tmpdir(), "browser-egress-"));
@@ -35,4 +35,18 @@ test("MCP egress rejects private, reserved, and non-global addresses", () => {
   const publicAddresses = ["8.8.8.8", "1.1.1.1", "2001:4860:4860::8888"];
   for (const address of blocked) assert.equal(isPublicEgressAddress(address), false, address);
   for (const address of publicAddresses) assert.equal(isPublicEgressAddress(address), true, address);
+});
+
+test("MCP egress extracts and validates TLS ClientHello SNI", () => {
+  const hostname = Buffer.from("example.com", "ascii");
+  const name = Buffer.concat([Buffer.from([0, hostname.length >> 8, hostname.length & 255]), hostname]);
+  const list = Buffer.concat([Buffer.from([name.length >> 8, name.length & 255]), name]);
+  const extension = Buffer.concat([Buffer.from([0, 0, list.length >> 8, list.length & 255]), list]);
+  const body = Buffer.concat([Buffer.from([3, 3]), Buffer.alloc(32), Buffer.from([0, 0, 2, 0x13, 0x01, 1, 0, extension.length >> 8, extension.length & 255]), extension]);
+  const hello = Buffer.concat([Buffer.from([1, body.length >> 16, (body.length >> 8) & 255, body.length & 255]), body]);
+  const record = Buffer.concat([Buffer.from([22, 3, 1, hello.length >> 8, hello.length & 255]), hello]);
+  assert.equal(extractTlsServerName(record), "example.com");
+  assert.equal(extractTlsServerName(record.subarray(0, 10)), undefined);
+  assert.equal(extractTlsServerName(Buffer.from([23, 3, 3, 0, 0])), null);
+  assert.equal(extractTlsServerName(Buffer.from([22, 3, 1, 0xff, 0xff])), null);
 });
