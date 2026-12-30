@@ -40,12 +40,13 @@ export function buildMcpProcessLaunch(input: {
         "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--tmpfs", "/tmp", "--tmpfs", "/run",
         "--dir", "/tmp/mcp-home", "--clearenv",
         "--setenv", "PATH", env.PATH ?? "/usr/bin:/bin",
+        ...Object.entries(env).flatMap(([key, value]) => ["--setenv", key, value]),
         "--setenv", "HOME", "/tmp/mcp-home", "--setenv", "TMPDIR", "/tmp",
         "--chdir", cwd ?? "/tmp", "--", command, ...args
       ];
       return {
         command: process.execPath,
-        args: [proxyPath, prlimit, "--cpu=120", "--as=4294967296", "--nofile=64", "--fsize=102400", "--nproc=64", "--", bwrap, ...sandboxArgs],
+        args: [proxyPath, prlimit, "--cpu=120", "--as=8589934592", "--nofile=64", "--fsize=102400", "--nproc=64", "--", bwrap, ...sandboxArgs],
         env: proxyEnv,
         cwd,
         sandboxed: true,
