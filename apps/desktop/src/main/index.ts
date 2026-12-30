@@ -18,6 +18,7 @@ let chrome: WebContentsView;
 let sidebar: WebContentsView;
 let activeTabId: TabId | null = null;
 let restoringTabs = false;
+let chromeHeight = CHROME_HEIGHT;
 
 function normalizeInput(input: string): string {
   const value = input.trim();
@@ -55,12 +56,12 @@ function snapshot(): BrowserTab[] {
 function layout(): void {
   if (!window || window.isDestroyed()) return;
   const { width, height } = window.getContentBounds(); // WebContentsView bounds are DIP, so do not multiply by display scaleFactor.
-  chrome.setBounds({ x: 0, y: 0, width, height: CHROME_HEIGHT });
-  sidebar.setBounds({ x: Math.max(0, width - SIDEBAR_WIDTH), y: CHROME_HEIGHT, width: Math.min(SIDEBAR_WIDTH, width), height: Math.max(0, height - CHROME_HEIGHT) });
+  chrome.setBounds({ x: 0, y: 0, width, height: chromeHeight });
+  sidebar.setBounds({ x: Math.max(0, width - SIDEBAR_WIDTH), y: chromeHeight, width: Math.min(SIDEBAR_WIDTH, width), height: Math.max(0, height - chromeHeight) });
   for (const [id, item] of tabs) {
     item.view.setBounds(id === activeTabId
-      ? { x: 0, y: CHROME_HEIGHT, width: Math.max(0, width - Math.min(SIDEBAR_WIDTH, width)), height: Math.max(0, height - CHROME_HEIGHT) }
-      : { x: 0, y: CHROME_HEIGHT, width: 0, height: 0 });
+      ? { x: 0, y: chromeHeight, width: Math.max(0, width - Math.min(SIDEBAR_WIDTH, width)), height: Math.max(0, height - chromeHeight) }
+      : { x: 0, y: chromeHeight, width: 0, height: 0 });
   }
 }
 
@@ -165,6 +166,12 @@ function requireTab(id: TabId) {
 }
 
 function registerIpc(): void {
+  ipcMain.handle(IPC.chromeSetExpanded, (event, expanded: boolean) => {
+    assertTrustedShell(event);
+    if (typeof expanded !== "boolean") throw new Error("Invalid chrome expansion state");
+    chromeHeight = expanded ? 360 : CHROME_HEIGHT;
+    layout();
+  });
   ipcMain.handle(IPC.tabsList, event => {
     assertTrustedShell(event);
     return snapshot();
