@@ -236,7 +236,7 @@ export function extractStructuredData(input: {
   citations: EvidenceCitation[];
 }): StructuredExtraction {
   const result = validateJsonSchema(input.data, input.schema);
-  if (!result.valid) throw Object.assign(new Error("Structured extraction failed JSON schema validation."), { code: "SCHEMA_VALIDATION_FAILED", validationErrors: result.errors });
+  if (!result.valid) throw Object.assign(new Error("Structured extraction failed JSON schema validation: " + result.errors.join("; ")), { code: "SCHEMA_VALIDATION_FAILED", validationErrors: result.errors });
   if (!input.evidence || typeof input.evidence.text !== "string" || input.evidence.text.length > 200000 || !input.evidence.text.trim()) throw new TypeError("Structured extraction requires bounded extracted page evidence.");
   const sourceUrl = safeHttpUrl(input.evidence.sourceUrl).toString();
   if (!Array.isArray(input.citations) || input.citations.length > 200) throw new TypeError("Structured extraction citations must be an array of at most 200 items.");
