@@ -52,6 +52,7 @@ export interface AgentAPI {
   cancel(sessionId: string): Promise<void>;
   approve(approvalId: string, decision: "once" | "allow" | "deny"): Promise<void>;
   answerHuman(questionId: string, answer: string): Promise<void>;
+  replayLast(sessionId: string): Promise<{ runId: string; eventCount: number; truncated: boolean; userMessage: string }>;
   getConfig(): Promise<(Omit<LlmConfig, "apiKey"> & { configured: boolean }) | null>;
   saveConfig(config: LlmConfig): Promise<void>;
   onEvent(callback: (event: AgentEvent) => void): () => void;
@@ -92,5 +93,5 @@ export const IPC = {
   historyList: "history:list", historyAutocomplete: "history:autocomplete",
   bookmarksList: "bookmarks:list", bookmarksAdd: "bookmarks:add", bookmarksRemove: "bookmarks:remove",
   mcpList: "mcp:list", mcpAdd: "mcp:add", mcpRemove: "mcp:remove",
-  mcpSetEnabled: "mcp:set-enabled", mcpSetToolEnabled: "mcp:set-tool-enabled", mcpReconnect: "mcp:reconnect", mcpCallTool: "mcp:call-tool", mcpCancelTool: "mcp:cancel-tool", mcpApprovalRequest: "mcp:approval-request", mcpApprovalResolve: "mcp:approval-resolve", mcpListTools: "mcp:list-tools", mcpServerStatus: "mcp:server-status", agentSend: "agent:send", agentCancel: "agent:cancel", agentApprove: "agent:approve", agentAnswerHuman: "agent:answer-human", agentGetConfig: "agent:get-config", agentSaveConfig: "agent:save-config", agentEvent: "agent:event", mcpChanged: "mcp:changed"
+  mcpSetEnabled: "mcp:set-enabled", mcpSetToolEnabled: "mcp:set-tool-enabled", mcpReconnect: "mcp:reconnect", mcpCallTool: "mcp:call-tool", mcpCancelTool: "mcp:cancel-tool", mcpApprovalRequest: "mcp:approval-request", mcpApprovalResolve: "mcp:approval-resolve", mcpListTools: "mcp:list-tools", mcpServerStatus: "mcp:server-status", agentSend: "agent:send", agentCancel: "agent:cancel", agentApprove: "agent:approve", agentAnswerHuman: "agent:answer-human", agentReplayLast: "agent:replay-last", agentGetConfig: "agent:get-config", agentSaveConfig: "agent:save-config", agentEvent: "agent:event", mcpChanged: "mcp:changed"
 } as const;
