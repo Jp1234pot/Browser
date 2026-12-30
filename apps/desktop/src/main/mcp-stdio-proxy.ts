@@ -27,7 +27,6 @@ function stop(signal: NodeJS.Signals) {
   if (child?.stdin && !child.stdin.destroyed) child.stdin.end();
   signalChild(signal);
   forceTimer = setTimeout(() => signalChild("SIGKILL"), 750);
-  forceTimer.unref();
 }
 
 process.on("SIGTERM", () => stop("SIGTERM"));
@@ -55,9 +54,14 @@ process.stdin.pipe(child.stdin!);
 child.once("error", error => {
   process.stderr.write(String(error) + "\\n");
   process.exitCode = 127;
+  process.stdin.destroy();
 });
 child.once("exit", (code, signal) => {
-  if (forceTimer) clearTimeout(forceTimer);
+  if (!stopping) {
+    stopping = true;
+    signalChild("SIGTERM");
+    forceTimer = setTimeout(() => signalChild("SIGKILL"), 750);
+  }
   if (signal && !process.exitCode) process.exitCode = signal === "SIGTERM" ? 143 : 128;
   else if (code !== null) process.exitCode = code;
   if (!process.stdin.destroyed) {
