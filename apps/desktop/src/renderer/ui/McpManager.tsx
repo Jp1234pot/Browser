@@ -61,7 +61,7 @@ export default function McpManager({ onToolResult }: { onToolResult?: (requestId
       setResult(JSON.stringify(safeMcpPreview(response), null, 2).slice(0, 12000));
       onToolResult?.(requestId, response.result);
     } catch (reason) {
-      const message = String(reason);
+      const message = String(safeMcpPreview(String(reason)));
       setError(message);
       onToolResult?.(requestId, undefined, message);
     }
