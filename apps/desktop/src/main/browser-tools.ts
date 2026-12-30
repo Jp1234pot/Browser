@@ -48,11 +48,16 @@ async function captureMutationSnapshot(page: ActivePage): Promise<MutationSnapsh
   const raw = await page.webContents.executeJavaScript(`(() => {
     const readStorage = name => {
       const result = {};
+      let remaining = 262144;
       try {
         const storage = window[name];
-        for (let i = 0; i < Math.min(storage.length, 256); i++) {
+        for (let i = 0; i < Math.min(storage.length, 256) && remaining > 0; i++) {
           const key = storage.key(i);
-          if (key !== null) result[key] = (storage.getItem(key) || "").slice(0, 8192);
+          if (key !== null) {
+            const value = (storage.getItem(key) || "").slice(0, Math.min(8192, remaining));
+            result[key] = value;
+            remaining -= value.length;
+          }
         }
       } catch {}
       return result;
@@ -60,7 +65,7 @@ async function captureMutationSnapshot(page: ActivePage): Promise<MutationSnapsh
     const forms = Array.from(document.querySelectorAll("input,textarea,select,[contenteditable=true]")).slice(0, 256).map((element, index) => {
       const inputType = String(element.type || "").toLowerCase();
       const identity = element.id || element.name || String(index);
-      const sensitive = inputType === "password" || /password|token|secret|authorization|api[-_]?key|credit.?card|cvv/i.test(String(element.name || "") + " " + String(element.id || ""));
+      const sensitive = inputType === "password" || /password|token|secret|authorization|api[-_]?key|credit.?card|cvv|csrf|otp|verification/i.test(String(element.name || "") + " " + String(element.id || "") + " " + String(element.autocomplete || ""));
       const value = element.isContentEditable ? element.textContent || "" : element.value ?? "";
       return { key: element.tagName.toLowerCase() + ":" + identity, value: String(value).slice(0, 4096), sensitive };
     });
