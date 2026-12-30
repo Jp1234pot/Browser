@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { isAbsolute, join, resolve, win32 } from "node:path";
+import { dirname, isAbsolute, join, resolve, win32 } from "node:path";
 
 export type McpProcessPlatform = "linux" | "darwin" | "win32" | string;
 export type McpProcessLaunch = { command: string; args: string[]; env: Record<string, string>; cwd?: string; sandboxed: boolean; isolation: string };
@@ -38,13 +38,14 @@ export function buildMcpProcessLaunch(input: {
     const bwrap = input.executables?.bwrap;
     const prlimit = input.executables?.prlimit;
     const ip = input.executables?.ip;
+    const sandboxPath = [env.PATH ?? "/usr/bin:/bin", ip ? dirname(ip) : ""].filter(Boolean).join(":");
     if (bwrap && prlimit && ip && input.egressSocketPath && input.egressBridgePath) {
       const sandboxArgs = [
         "--die-with-parent", "--new-session", "--unshare-user", "--unshare-pid", "--unshare-net", "--cap-add", "CAP_NET_ADMIN",
         "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--tmpfs", "/tmp", "--tmpfs", "/run",
         "--dir", "/tmp/mcp-home", "--clearenv",
-        "--setenv", "PATH", env.PATH ?? "/usr/bin:/bin",
-        ...Object.entries(env).flatMap(([key, value]) => ["--setenv", key, value]),
+        "--setenv", "PATH", sandboxPath,
+        ...Object.entries(env).filter(([key]) => key !== "PATH").flatMap(([key, value]) => ["--setenv", key, value]),
         "--setenv", "HOME", "/tmp/mcp-home", "--setenv", "TMPDIR", "/tmp", "--setenv", "ELECTRON_RUN_AS_NODE", "1",
         "--bind", input.egressSocketPath, input.egressSocketPath,
         "--chdir", cwd, "--", "/bin/sh", "-c", "ip link set lo up && exec \"$@\"", "mcp-egress", process.execPath, input.egressBridgePath, input.egressSocketPath, command, ...args
