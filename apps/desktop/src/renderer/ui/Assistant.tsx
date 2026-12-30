@@ -28,8 +28,9 @@ function ToolCard({ item, onApprove }: { item: TimelineItem; onApprove: (item: T
     {item.kind === "approval" && item.pending && <div className="mt-3 space-y-2">
       <p className="text-amber-200">{item.text}</p>
       <div className="flex flex-wrap gap-2">
-        <button onClick={() => onApprove(item, "once")} className="rounded-lg bg-indigo-500 px-3 py-2">Approve once</button>
-        <button onClick={() => onApprove(item, "allow")} className="rounded-lg border border-emerald-700 px-3 py-2 text-emerald-300">Allow this exact call this session</button>
+        <button onClick={() => onApprove(item, "once")} className="rounded-lg bg-indigo-500 px-3 py-2">Allow once</button>
+        {item.mcpApprovalId && item.allowSession && <button onClick={() => onApprove(item, "allow")} className="rounded-lg border border-emerald-700 px-3 py-2 text-emerald-300">Allow for this origin for session</button>}
+        {!item.mcpApprovalId && <button onClick={() => onApprove(item, "allow")} className="rounded-lg border border-emerald-700 px-3 py-2 text-emerald-300">Allow this exact call this session</button>}
         <button onClick={() => onApprove(item, "deny")} className="rounded-lg border border-red-900 px-3 py-2 text-red-300">Deny</button>
       </div>
     </div>}
@@ -99,6 +100,8 @@ export default function Assistant() {
         setItems(current => [...current, { id: event.call.id, kind: "tool", call: event.call, domain: event.domain, status: "Running" }]);
       } else if (event.type === "approval") {
         setItems(current => [...current, { id: event.approvalId, kind: "approval", call: event.call, domain: event.domain, text: event.reason, approvalId: event.approvalId, pending: true }]);
+      } else if (event.type === "mcp-approval") {
+        setItems(current => [...current, { id: event.approvalId, kind: "approval", mcpApprovalId: event.approvalId, mcpToolName: event.toolName, domain: event.targetOrigin ?? "MCP server", text: event.reason, allowSession: event.allowSession, pending: true }]);
       } else if (event.type === "tool-result") {
         setItems(current => current.map(item => item.id === event.callId ? { ...item, status: event.error ? "Failed" : "Completed", result: pretty(event.result), error: event.error, durationMs: event.durationMs } : item));
       } else if (event.type === "done") {
@@ -122,9 +125,10 @@ export default function Assistant() {
     catch (error) { setItems(current => [...current, { id: crypto.randomUUID(), kind: "notice", error: String(error) }]); setRunning(false); }
   }
   async function approve(item: TimelineItem, decision: "once" | "allow" | "deny") {
-    if (!item.approvalId) return;
+    if (!item.approvalId && !item.mcpApprovalId) return;
     setItems(current => current.map(value => value.id === item.id ? { ...value, pending: false, status: decision === "deny" ? "Denied" : decision === "allow" ? "Allowed for this session" : "Approved once" } : value));
-    if (item.mcpApprovalId) await window.browser.mcp.approve(item.mcpApprovalId, decision);\n    else if (item.approvalId) await window.browser.agent.approve(item.approvalId, decision);
+    if (item.mcpApprovalId) await window.browser.mcp.approve(item.mcpApprovalId, decision);
+    else if (item.approvalId) await window.browser.agent.approve(item.approvalId, decision);
   }
   function newChat() {
     if (running && sessionId) void window.browser.agent.cancel(sessionId);
