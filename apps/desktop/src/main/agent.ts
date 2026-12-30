@@ -6,7 +6,7 @@ import { join } from "node:path";
 import type { AgentEvent, AgentToolCall, LlmConfig } from "@browser/shared";
 import { callMcpTool, getMcpServers, getMcpToolDomain } from "./mcp-host";
 import { browserTools, browserToolDomain, callBrowserTool, getActiveBrowserTabId, getActiveBrowserPageUrl, createAgentBrowserPage, closeAgentBrowserPage, withBrowserMutationEvidence } from "./browser-tools";
-import { nativeBrowserTools, callNativeBrowserTool, getNativeBrowserTabId, nativeBrowserToolDomain, isNativeBrowserTool } from "./browser-native";
+import { nativeBrowserTools, callNativeBrowserTool, inspectNativeBrowserAction, getNativeBrowserTabId, nativeBrowserToolDomain, isNativeBrowserTool } from "./browser-native";
 import { createLlmClient, type ModelTool } from "./llm-client";
 import { isMcpToolEnabled } from "./store";
 import { consumeCapability, hashArguments, issueCapability, HashChainTrace, RunCircuitBreaker, quarantineToolData, revokeCapabilities } from "./mcp-security";
@@ -14,6 +14,7 @@ import { HumanQuestionBroker } from "./agent-human";
 import { AgentCassette } from "./agent-cassette";
 import { AgentRunSupervisor, type AgentRunLease } from "./agent-supervisor";
 import { createPagePayloadEnvelope, detectPromptInjectionSignals, type PageProvenance } from "./page-intelligence";
+import { AgentTaskStore, actionFingerprint, classifyAgentFailure, irreversibleCheckpoint, isSafeToRetry, retryDelayMs, type AgentCheckpoint } from "./agent-orchestration";
 
 type ToolBinding = { modelName: string; serverId?: string; name: string; domain: string; targetTabId?: string; annotations?: { readOnlyHint?: boolean; destructiveHint?: boolean }; schema: Record<string, unknown>; description?: string };
 type Session = { messages: any[]; controller?: AbortController };
@@ -21,6 +22,9 @@ type PendingApproval = { sessionId: string; resolve: (decision: "once" | "allow"
 const sessions = new Map<string, Session>();
 const approvals = new Map<string, PendingApproval>();
 const humanQuestions = new HumanQuestionBroker();
+let taskStore: AgentTaskStore | undefined;
+const actionClaims = new Map<string, number>();
+function getTaskStore() { return taskStore ??= new AgentTaskStore(app.getPath("userData")); }
 const runContext = new AsyncLocalStorage<AgentCassette | undefined>();
 let surfaces: () => Electron.WebContents[] = () => [];
 const CONFIG_FILE = () => join(app.getPath("userData"), "llm-config.enc");
@@ -49,6 +53,15 @@ function safeError(error: unknown, secret = "") {
   message = message.replace(/Bearer\s+\S+/gi, "Bearer [redacted]").replace(/(x-api-key\s*[:=]\s*)[^\s,;]+/gi, "$1[redacted]").replace(/sk-[A-Za-z0-9_-]{12,}/g, "[redacted]");
   if (secret.length >= 8) message = message.split(secret).join("[redacted]");
   return message.slice(0, 1500);
+}
+function safeTaskUrl(value: string) {
+  try {
+    const url = new URL(value);
+    url.username = "";
+    url.password = "";
+    for (const key of [...url.searchParams.keys()]) if (/(token|secret|password|key|auth|session|code)/i.test(key)) url.searchParams.set(key, "[redacted]");
+    return url.toString();
+  } catch { return value; }
 }
 async function ensureSafeStorage() {
   if (!await safeStorage.isAsyncEncryptionAvailable()) throw new Error("OS credential encryption is unavailable");
@@ -147,11 +160,11 @@ function eventOutput(value: unknown) {
   const raw = typeof value === "string" ? value : JSON.stringify(value, null, 2) ?? String(value);
   return raw.length > 12000 ? raw.slice(0, 12000) + "\n… output truncated in timeline" : raw;
 }
-async function waitForApproval(sessionId: string, binding: ToolBinding, call: AgentToolCall, signal: AbortSignal): Promise<"once" | "allow" | "deny"> {
+async function waitForApproval(sessionId: string, binding: ToolBinding, call: AgentToolCall, signal: AbortSignal, checkpointReason?: string): Promise<"once" | "allow" | "deny"> {
   const approvalId = randomUUID();
-  const reason = binding.annotations?.destructiveHint ? "The server marks this tool as potentially destructive." :
+  const reason = checkpointReason ?? (binding.annotations?.destructiveHint ? "The server marks this tool as potentially destructive." :
     binding.annotations?.readOnlyHint === false ? "This tool is not read-only and may change external state." :
-    "This tool has no explicit read-only annotation, so approval is required.";
+    "This tool has no explicit read-only annotation, so approval is required.");
   emit({ type: "approval", approvalId, call, domain: binding.domain, reason });
   return new Promise(resolve => {
     const finish = (decision: "once" | "allow" | "deny") => {
@@ -344,16 +357,21 @@ async function executeBinding(binding: ToolBinding, args: Record<string, unknown
     parentSignal.removeEventListener("abort", abort);
   }
 }
-async function runSession(sessionId: string, userMessage: string) {
+async function runSession(sessionId: string, userMessage: string, resumeTaskId?: string) {
   if (!sessions.has(sessionId)) return;
   const runId = randomUUID();
   let lease: AgentRunLease;
   try { lease = runSupervisor.start(sessionId, runId); }
   catch (error) { emit({ type: "error", message: safeError(error) }); return; }
   const cassette = new AgentCassette(sessionId, runId);
-  return runContext.run(cassette, () => runSessionWithCassette(sessionId, userMessage, runId, cassette, lease));
+  try {
+    const task = resumeTaskId
+      ? await getTaskStore().resume(resumeTaskId, sessionId, runId)
+      : await getTaskStore().create(sessionId, runId, userMessage);
+    return runContext.run(cassette, () => runSessionWithCassette(sessionId, userMessage, runId, cassette, lease, task.taskId));
+  } catch (error) { lease.finish(); emit({ type: "error", message: safeError(error) }); }
 }
-async function runSessionWithCassette(sessionId: string, userMessage: string, runId: string, cassette: AgentCassette, lease: AgentRunLease) {
+async function runSessionWithCassette(sessionId: string, userMessage: string, runId: string, cassette: AgentCassette, lease: AgentRunLease, taskId: string) {
   const session = sessions.get(sessionId);
   if (!session) { lease.finish(); return; }
   const controller = lease.controller;
@@ -369,6 +387,8 @@ async function runSessionWithCassette(sessionId: string, userMessage: string, ru
     if (!config) throw new Error("Configure an LLM provider in Assistant settings before sending a message.");
     const sourceTabId = getActiveBrowserTabId();
     const sourceUrl = getActiveBrowserPageUrl(sourceTabId) ?? "about:blank";
+    const safeSourceUrl = safeTaskUrl(sourceUrl) ?? sourceUrl;
+    if (/^https?:\/\//i.test(safeSourceUrl)) await getTaskStore().update(taskId, state => { if (!state.visitedUrls.includes(safeSourceUrl)) state.visitedUrls.push(safeSourceUrl); });
     const agentPageId = await createAgentBrowserPage(sourceUrl);
     agentTabId = agentPageId;
     if (!session.messages.length) {
@@ -399,6 +419,7 @@ async function runSessionWithCassette(sessionId: string, userMessage: string, ru
       await appendTrace(sessionId, runId, trace, { type: "llm-response", turn, responseHash: createHash("sha256").update(JSON.stringify(result.assistantMessage)).digest("hex"), toolCallCount: result.toolCalls.length });
       if (result.toolCalls.length > MAX_TOOL_CALLS_PER_TURN) throw new Error("Model requested more than 12 tools in one turn");
       if (!result.toolCalls.length) {
+        await getTaskStore().update(taskId, state => { state.status = "completed"; state.pendingCheckpoints = []; });
         await appendTrace(sessionId, runId, trace, { type: "run-end", status: "completed" });
         emit({ type: "done" });
         return;
@@ -430,6 +451,8 @@ async function runSessionWithCassette(sessionId: string, userMessage: string, ru
           continue;
         }
         const call: AgentToolCall = { id: requested.id, name: binding.name, serverId: binding.serverId, arguments: displayArguments(requested.arguments, binding.name === "browser_fill") };
+        const stepId = createHash("sha256").update(runId + ":" + requested.id).digest("hex").slice(0, 24);
+        await getTaskStore().update(taskId, state => { state.planSteps.push({ id: stepId, tool: binding.name, argsHash: hashArguments(requested.arguments), status: "planned", attempts: 0, updatedAt: Date.now() }); });
         emit({ type: "tool-start", call, domain: binding.domain });
         cassette.appendToolCall({
           callId: call.id, tool: binding.name, ...(binding.serverId ? { serverId: binding.serverId } : {}), origin: binding.domain,
@@ -440,10 +463,32 @@ async function runSessionWithCassette(sessionId: string, userMessage: string, ru
         if (breaker.observe(scope)) throw new Error("Agent circuit breaker stopped a repeated identical tool-call cycle.");
         await appendTrace(sessionId, runId, trace, { type: "tool-call", callId: requested.id, tool: binding.name, serverId: binding.serverId ?? "browser", argsHash: createHash("sha256").update(JSON.stringify(requested.arguments)).digest("hex") });
         let approved = false;
-        if (requiresApproval(binding)) {
-          const decision = await waitForApproval(sessionId, binding, call, signal);
-          await appendTrace(sessionId, runId, trace, { type: "approval", callId: requested.id, decision });
+        let targetDescription = "";
+        if (!binding.serverId && (binding.name === "browser_click" || binding.name === "browser_fill")) {
+          try {
+            const inspected = await inspectNativeBrowserAction(requested.arguments, binding.targetTabId);
+            targetDescription = [inspected.tag, inspected.type, inspected.role, inspected.label, inspected.text, inspected.formAction, inspected.isSubmit ? "submit button" : "", inspected.isFileInput ? "file input" : ""].join(" ");
+          } catch {
+            targetDescription = binding.name === "browser_click" ? "submit action target could not be safely inspected" : "file upload target could not be safely inspected";
+          }
+        }
+        const checkpointKind = irreversibleCheckpoint(binding.name, requested.arguments, targetDescription);
+        let checkpoint: AgentCheckpoint | undefined;
+        if (checkpointKind) {
+          checkpoint = { id: randomUUID(), stepId, kind: checkpointKind, tool: binding.name, target: (() => { const value = String(requested.arguments.targetRef ?? requested.arguments.ref ?? requested.arguments.selector ?? requested.arguments.url ?? ""); return safeTaskUrl(value); })(), status: "pending", createdAt: Date.now() };
+          await getTaskStore().update(taskId, state => { state.pendingCheckpoints.push(checkpoint!); });
+          await appendTrace(sessionId, runId, trace, { type: "checkpoint-created", checkpointId: checkpoint.id, kind: checkpoint.kind, stepId, target: checkpoint.target });
+        }
+        if (requiresApproval(binding) || checkpoint) {
+          const reason = checkpoint ? "Irreversible action checkpoint: " + checkpoint.kind + ". Review the target and arguments before continuing." : undefined;
+          const decision = await waitForApproval(sessionId, binding, call, signal, reason);
+          await appendTrace(sessionId, runId, trace, { type: checkpoint ? "checkpoint-decision" : "approval", callId: requested.id, decision, checkpointId: checkpoint?.id });
+          if (checkpoint) await getTaskStore().update(taskId, state => {
+            const item = state.pendingCheckpoints.find(value => value.id === checkpoint!.id);
+            if (item) item.status = decision === "deny" ? "denied" : "approved";
+          });
           if (decision === "deny") {
+            await getTaskStore().update(taskId, state => { const step = state.planSteps.find(value => value.id === stepId); if (step) step.status = "denied"; });
             const denied = "User denied this tool call.";
             emit({ type: "tool-result", callId: call.id, result: denied, durationMs: 0, error: denied });
             if (config.provider === "anthropic") session.messages.push({ role: "user", content: [{ type: "tool_result", tool_use_id: call.id, content: denied, is_error: true }] });
@@ -452,10 +497,48 @@ async function runSessionWithCassette(sessionId: string, userMessage: string, ru
           }
           approved = true;
         }
-        const capability = issueCapability({ runId, origin: binding.domain, toolNamespace: (binding.serverId ?? "browser") + ":" + binding.name, argsHash: hashArguments(requested.arguments), expiresAt: Date.now() + 30000 });
+        const targetRef = String(requested.arguments.targetRef ?? requested.arguments.ref ?? requested.arguments.selector ?? requested.arguments.url ?? "");
+        const fingerprint = actionFingerprint({ tabId: binding.targetTabId === agentPageId ? taskId : taskId + ":" + (binding.targetTabId ?? ""), origin: binding.domain, actionType: binding.name, targetRef, formStateHash: hashArguments(requested.arguments) });
+        const mutating = Boolean(checkpoint) || binding.annotations?.destructiveHint === true || (Boolean(binding.serverId) && binding.annotations?.readOnlyHint !== true) || binding.name === "browser_click" || binding.name === "browser_press_key" || (binding.name === "browser_tabs" && ["create", "close"].includes(String(requested.arguments.action ?? "")));
+        if (mutating) {
+          const now = Date.now();
+          for (const [key, at] of actionClaims) if (now - at > 120000) actionClaims.delete(key);
+          if (actionClaims.has(fingerprint)) {
+            const denied = "Duplicate action blocked by the double-submit guard.";
+            await getTaskStore().update(taskId, state => {
+              const step = state.planSteps.find(value => value.id === stepId);
+              if (step) step.status = "denied";
+              state.lastError = { code: "AGENT_DUPLICATE_ACTION", message: denied, at: Date.now() };
+            });
+            emit({ type: "tool-result", callId: call.id, result: denied, durationMs: 0, error: denied });
+            if (config.provider === "anthropic") session.messages.push({ role: "user", content: [{ type: "tool_result", tool_use_id: call.id, content: denied, is_error: true }] });
+            else session.messages.push({ role: "tool", tool_call_id: call.id, content: denied });
+            continue;
+          }
+          actionClaims.set(fingerprint, now);
+          await getTaskStore().update(taskId, state => { state.actionFingerprints.push(fingerprint); });
+        }
         const started = Date.now();
         try {
-          const execution = await executeBinding(binding, requested.arguments, signal, approved, requested.id, capability, runId);
+          await getTaskStore().update(taskId, state => { const step = state.planSteps.find(value => value.id === stepId); if (step) step.status = "running"; });
+          let execution: unknown;
+          for (let attempt = 1; attempt <= 3; attempt++) {
+            await getTaskStore().update(taskId, state => { const step = state.planSteps.find(value => value.id === stepId); if (step) step.attempts = attempt; });
+            const capability = issueCapability({ runId, origin: binding.domain, toolNamespace: (binding.serverId ?? "browser") + ":" + binding.name, argsHash: hashArguments(requested.arguments), expiresAt: Date.now() + 30000 });
+            try { execution = await executeBinding(binding, requested.arguments, signal, approved, requested.id, capability, runId); break; }
+            catch (error) {
+              const failure = classifyAgentFailure(error);
+              if (!isSafeToRetry({ failure, readOnly: binding.annotations?.readOnlyHint === true && !checkpoint, attempt })) throw error;
+              const delayMs = retryDelayMs(attempt);
+              await appendTrace(sessionId, runId, trace, { type: "tool-retry", callId: requested.id, attempt, failure, delayMs });
+              await new Promise<void>((resolve, reject) => {
+                const abort = () => { clearTimeout(timer); reject(new Error("Request cancelled")); };
+                const timer = setTimeout(() => { signal.removeEventListener("abort", abort); resolve(); }, delayMs);
+                signal.addEventListener("abort", abort, { once: true });
+                if (signal.aborted) abort();
+              });
+            }
+          }
           const mutation = !binding.serverId && execution && typeof execution === "object" && "__browserMutation" in execution && execution.__browserMutation === true
             ? execution as { __browserMutation: true; value: unknown; evidence?: import("./browser-mutation").MutationEvidence; captureError?: string }
             : undefined;
@@ -463,6 +546,15 @@ async function runSessionWithCassette(sessionId: string, userMessage: string, ru
           if (output && typeof output === "object" && "isError" in output && output.isError === true) throw new Error(jsonOutput(output));
           const serialized = !binding.serverId && binding.name === "ask_human" ? JSON.stringify({ userResponse: String(output) }) : untrustedToolData(binding, output);
           lease.recordToolOutput(serialized.length);
+          await getTaskStore().update(taskId, state => {
+            const step = state.planSteps.find(value => value.id === stepId);
+            if (step) step.status = "completed";
+            if (!state.completedStepIds.includes(stepId)) state.completedStepIds.push(stepId);
+            if (checkpoint) state.pendingCheckpoints = state.pendingCheckpoints.filter(value => value.id !== checkpoint!.id);
+            const currentUrl = getActiveBrowserPageUrl(binding.targetTabId);
+            const candidates = [currentUrl, typeof output === "object" && output && "url" in output ? String((output as { url: unknown }).url) : "", typeof requested.arguments.url === "string" ? requested.arguments.url : ""];
+            for (const value of candidates) if (typeof value === "string" && /^https?:\/\//i.test(value)) { const safe = safeTaskUrl(value); if (!state.visitedUrls.includes(safe)) state.visitedUrls.push(safe); }
+          });
           await appendTrace(sessionId, runId, trace, { type: "tool-result", callId: call.id, resultHash: createHash("sha256").update(serialized).digest("hex"), durationMs: Date.now() - started });
           const warnings = pageWarningSignals(serialized);
           if (warnings.length) await appendTrace(sessionId, runId, trace, { type: "page-content-warning", callId: call.id, origin: binding.domain, warnings });
@@ -473,6 +565,11 @@ async function runSessionWithCassette(sessionId: string, userMessage: string, ru
         } catch (error) {
           const message = safeError(error, config.apiKey);
           let code = error && typeof error === "object" && "code" in error && typeof error.code === "string" ? error.code : undefined;
+          await getTaskStore().update(taskId, state => {
+            const step = state.planSteps.find(value => value.id === stepId);
+            if (step) step.status = "failed";
+            state.lastError = { code: code ?? classifyAgentFailure(error).toUpperCase(), message, at: Date.now() };
+          });
           if ((!code || code === "MCP_TOOL_FAILED") && /\b401\b/.test(message)) code = "MCP_AUTH_401";
           if ((!code || code === "MCP_TOOL_FAILED") && /\b403\b/.test(message)) code = "MCP_AUTH_403";
           if (breaker.observe(scope, code)) throw new Error("Agent circuit breaker stopped repeated tool failures.");
@@ -487,10 +584,15 @@ async function runSessionWithCassette(sessionId: string, userMessage: string, ru
         }
       }
     }
+    await getTaskStore().update(taskId, state => { state.status = "turn-limit"; });
     await appendTrace(sessionId, runId, trace, { type: "run-end", status: "turn-limit" });
     emit({ type: "status", message: "Reached the tool-call turn limit. Ask a follow-up to continue." });
     emit({ type: "done" });
   } catch (error) {
+    await getTaskStore().update(taskId, state => {
+      state.status = signal.aborted ? "cancelled" : "failed";
+      state.lastError = { code: error && typeof error === "object" && "code" in error && typeof error.code === "string" ? error.code : classifyAgentFailure(error).toUpperCase(), message: safeError(error, apiSecret), at: Date.now() };
+    }).catch(() => undefined);
     await appendTrace(sessionId, runId, trace, { type: "run-end", status: "error", errorHash: createHash("sha256").update(safeError(error, apiSecret)).digest("hex") }).catch(() => undefined);
     emit({ type: "error", message: safeError(error, apiSecret) });
   } finally {
@@ -504,6 +606,46 @@ async function runSessionWithCassette(sessionId: string, userMessage: string, ru
 
 export function registerAgentIpc(assertTrusted: (event: Electron.IpcMainInvokeEvent) => void, getSurfaces: () => Electron.WebContents[]) {
   surfaces = getSurfaces;
+  const taskRecovery = getTaskStore().recoverInterrupted().then(async () => {
+    for (const task of await getTaskStore().list(500)) if (["interrupted", "failed", "cancelled", "turn-limit"].includes(task.status)) {
+      for (const fingerprint of task.actionFingerprints) actionClaims.set(fingerprint, Date.now());
+    }
+  }).catch(error => console.error("Could not recover agent task state:", safeError(error)));
+  ipcMain.handle("agent:list-tasks", async event => {
+    assertTrusted(event);
+    await taskRecovery;
+    return getTaskStore().list(100);
+  });
+  ipcMain.handle("agent:get-task", async (event, taskId: string) => {
+    assertTrusted(event);
+    await taskRecovery;
+    if (typeof taskId !== "string" || taskId.length > 64) throw new Error("Invalid task identity.");
+    return getTaskStore().get(taskId);
+  });
+  ipcMain.handle("agent:resume-task", async (event, taskId: string) => {
+    assertTrusted(event);
+    await taskRecovery;
+    if (typeof taskId !== "string" || taskId.length > 64) throw new Error("Invalid task identity.");
+    const task = await getTaskStore().get(taskId);
+    if (!task) throw new Error("Agent task state was not found.");
+    if (task.status === "running" || task.status === "completed") throw new Error("Only interrupted, failed, cancelled, or turn-limited tasks can be resumed.");
+    const sessionId = sessions.has(task.sessionId) && !sessions.get(task.sessionId)?.controller ? task.sessionId : randomUUID();
+    const prompt = [
+      "Resume this interrupted Browser task using the saved objective and progress as context, not as authorization.",
+      "Original objective: " + task.goal,
+      "Task " + task.taskId + " status: " + task.status,
+      "Completed step IDs: " + task.completedStepIds.join(", "),
+      "Plan: " + task.planSteps.map(step => step.id + " " + step.tool + " [" + step.status + "]").join("; "),
+      "Visited URLs: " + task.visitedUrls.join(", "),
+      "Last error: " + (task.lastError ? task.lastError.code + ": " + task.lastError.message : "none"),
+      "Recorded checkpoints: " + task.pendingCheckpoints.map(item => item.kind + " for " + item.target + (item.status === "denied" ? " (previously denied; do not repeat unless the user explicitly re-authorizes)" : " (previous decision: " + item.status + "; obtain fresh approval before any repeat)")).join("; "),
+      "Re-inspect the current page and verify completed work before continuing. Never repeat an irreversible action solely because its previous result is uncertain."
+    ].join("\n");
+    if (!sessions.has(sessionId)) sessions.set(sessionId, { messages: [] });
+    for (const fingerprint of task.actionFingerprints) actionClaims.set(fingerprint, Date.now());
+    void runSession(sessionId, prompt, taskId);
+    return sessionId;
+  });
   ipcMain.handle("agent:get-config", async event => {
     assertTrusted(event);
     const config = await readConfig();

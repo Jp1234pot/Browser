@@ -1,11 +1,14 @@
 import { contextBridge, ipcRenderer } from "electron";
-import { AddressSuggestion, AgentAPI, AgentEvent, Bookmark, BrowserAPI, BrowserTab, ClosedTab, CreateTabOptions, HistoryEntry, IPC, McpApprovalDecision, McpApprovalRequest, McpServerState, McpServerStatus, McpToolCallResult, McpToolSummary, TabId } from "@browser/shared";
+import { AddressSuggestion, AgentAPI, AgentEvent, AgentTaskInfo, Bookmark, BrowserAPI, BrowserTab, ClosedTab, CreateTabOptions, HistoryEntry, IPC, McpApprovalDecision, McpApprovalRequest, McpServerState, McpServerStatus, McpToolCallResult, McpToolSummary, TabId } from "@browser/shared";
 const agent: AgentAPI = {
   send: (message, sessionId) => ipcRenderer.invoke(IPC.agentSend, message, sessionId) as Promise<string>,
   cancel: sessionId => ipcRenderer.invoke(IPC.agentCancel, sessionId),
   approve: (approvalId, decision) => ipcRenderer.invoke(IPC.agentApprove, approvalId, decision),
   answerHuman: (questionId, answer) => ipcRenderer.invoke(IPC.agentAnswerHuman, questionId, answer),
   replayLast: sessionId => ipcRenderer.invoke(IPC.agentReplayLast, sessionId),
+  listTasks: () => ipcRenderer.invoke("agent:list-tasks") as Promise<AgentTaskInfo[]>,
+  getTask: taskId => ipcRenderer.invoke("agent:get-task", taskId) as Promise<AgentTaskInfo | null>,
+  resumeTask: taskId => ipcRenderer.invoke("agent:resume-task", taskId) as Promise<string>,
   getConfig: () => ipcRenderer.invoke(IPC.agentGetConfig),
   saveConfig: config => ipcRenderer.invoke(IPC.agentSaveConfig, config),
   onEvent(callback) {

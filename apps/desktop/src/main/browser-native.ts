@@ -240,6 +240,20 @@ async function waitFor(page: Page, args: Record<string, unknown>, signal: AbortS
   throw Object.assign(new Error("Browser wait timed out."), { code: "BROWSER_WAIT_TIMEOUT", condition });
 }
 
+export async function inspectNativeBrowserAction(args: Record<string, unknown>, tabId?: string): Promise<{ tag: string; type: string; role: string; label: string; text: string; isSubmit: boolean; isFileInput: boolean; formAction: string }> {
+  const page = pageFor(tabId);
+  const resolved = await resolveElement(page, args);
+  return await resolved.frame.executeJavaScript(`(() => {
+    const { el }=${resolveScript(args)};
+    const label=String(el.getAttribute("aria-label") || el.getAttribute("title") || el.innerText || el.value || "").slice(0,500);
+    const type=String(el.getAttribute("type") || "");
+    const tag=String(el.tagName || "").toLowerCase();
+    const role=String(el.getAttribute("role") || "");
+    const submit=el.matches("button[type=submit],input[type=submit]") || (tag==="button" && (!el.getAttribute("type") || type==="submit"));
+    return { tag, type, role, label, text:String(el.innerText || "").slice(0,500), isSubmit:Boolean(submit), isFileInput:tag==="input" && type==="file", formAction:String(el.closest("form")?.getAttribute("action") || "").slice(0,500) };
+  })()`) as { tag: string; type: string; role: string; label: string; text: string; isSubmit: boolean; isFileInput: boolean; formAction: string };
+}
+
 export async function callNativeBrowserTool(name: string, args: Record<string, unknown>, signal: AbortSignal, tabId?: string): Promise<unknown> {
   if (signal.aborted) throw new Error("Tool call cancelled");
   if (name === "browser_tabs") {
