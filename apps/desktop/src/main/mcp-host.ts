@@ -19,9 +19,19 @@ type Entry = { config: McpServerConfig; client?: Client; transport?: Transport; 
 const entries = new Map<string, Entry>();
 const toolCalls = new Map<string, AbortController>();
 const childPids = new Map<string, number>();
+function killMcpProxy(pid: number, signal: "SIGTERM" | "SIGKILL") {
+  if (process.platform === "win32") {
+    execFileSync("taskkill", ["/PID", String(pid), "/T", ...(signal === "SIGKILL" ? ["/F"] : [])], { stdio: "ignore", windowsHide: true });
+  } else process.kill(pid, signal);
+}
 process.on("exit", () => {
   const pids = new Set([...childPids.values(), ...[...entries.values()].map(entry => entry.transport instanceof StdioClientTransport ? entry.transport.pid : null).filter((pid): pid is number => typeof pid === "number")]);
-  for (const pid of pids) { try { process.kill(pid, "SIGTERM"); } catch {} }
+  for (const pid of pids) {
+    try {
+      if (process.platform === "win32") killMcpProxy(pid, "SIGKILL");
+      else killMcpProxy(pid, "SIGTERM");
+    } catch {}
+  }
 });
 let configPath = "";
 let surfaces: () => Electron.WebContents[] = () => [];
@@ -277,11 +287,7 @@ async function close(entry: Entry) {
   await stopMcpTransport(
     pid,
     client ? () => timeout(client.close(), 4000, "MCP shutdown") : undefined,
-    (childPid, signal) => {
-      if (process.platform === "win32") {
-        execFileSync("taskkill", ["/PID", String(childPid), "/T", ...(signal === "SIGKILL" ? ["/F"] : [])], { stdio: "ignore", windowsHide: true });
-      } else process.kill(childPid, signal);
-    },
+    (childPid, signal) => killMcpProxy(childPid, signal),
     ms => new Promise(resolve => setTimeout(resolve, ms)),
     childPid => {
       try { process.kill(childPid, 0); return true; }
