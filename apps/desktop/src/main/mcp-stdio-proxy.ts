@@ -59,6 +59,8 @@ child.once("exit", (code, signal) => {
   if (forceTimer) clearTimeout(forceTimer);
   if (signal && !process.exitCode) process.exitCode = signal === "SIGTERM" ? 143 : 128;
   else if (code !== null) process.exitCode = code;
-  if (!process.stdin.destroyed) process.stdin.unpipe(child?.stdin);
-  process.stdout.write("");
+  if (!process.stdin.destroyed) {
+    process.stdin.unpipe(child?.stdin);
+    process.stdin.destroy();
+  }
 });
