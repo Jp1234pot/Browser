@@ -170,6 +170,9 @@ test("Linux MCP launch requires a broker and creates a loopback-only egress name
   assert.equal(launch.command, process.execPath);
   assert.ok(launch.args.includes("--unshare-net"));
   assert.ok(launch.args.includes("--cap-add"));
+  assert.ok(launch.args.includes("/workspace"));
+  assert.ok(launch.args.includes("/runtime/egress"));
+  assert.ok(launch.args.includes("/home"));
   assert.ok(launch.args.includes("/var/tmp/bmcp-test"));
   assert.ok(launch.args.some(value => value.includes("mcp-egress-bridge.js")));
   assert.ok(launch.args.includes("--as=17179869184"));
