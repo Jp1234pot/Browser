@@ -3,10 +3,20 @@ import type { WebContents } from "electron";
 
 type ActivePage = { state: BrowserTab; webContents: WebContents };
 let getActivePage: (tabId?: string) => ActivePage | undefined = () => undefined;
+let createAgentPage: (url: string) => Promise<string> = async () => { throw new Error("Agent browser isolation is unavailable."); };
+let closeAgentPage: (tabId: string) => Promise<void> = async () => undefined;
 
-export function setBrowserToolHost(host: { getActivePage: (tabId?: string) => ActivePage | undefined }) {
+export function setBrowserToolHost(host: {
+  getActivePage: (tabId?: string) => ActivePage | undefined;
+  createAgentPage: (url: string) => Promise<string>;
+  closeAgentPage: (tabId: string) => Promise<void>;
+}) {
   getActivePage = host.getActivePage;
+  createAgentPage = host.createAgentPage;
+  closeAgentPage = host.closeAgentPage;
 }
+export function createAgentBrowserPage(url: string) { return createAgentPage(url); }
+export function closeAgentBrowserPage(tabId: string) { return closeAgentPage(tabId); }
 
 const schema = (properties: Record<string, unknown>, required: string[] = []) => ({
   type: "object", properties, required, additionalProperties: false
