@@ -5,6 +5,7 @@ import { BrowserTab, CreateTabOptions, IPC, TabId } from "@browser/shared";
 import { initializeMcpHost, registerMcpIpc, shutdownMcpHost } from "./mcp-host";
 import { registerAgentIpc, shutdownAgent } from "./agent";
 import { setBrowserToolHost } from "./browser-tools";
+import { browserSessionPartition } from "./browser-session";
 import { isSafeNavigationUrl } from "./mcp-policy";
 import { addBookmark, autocomplete, closeTab as persistClosedTab, getOpenTabs, initializeStore, listBookmarks, listClosedTabs, listHistory, recordVisit, removeBookmark, saveTabs, shutdownStore, takeClosedTab, updateVisitTitle } from "./store";
 
@@ -104,7 +105,7 @@ async function createTab(options: CreateTabOptions = {}, restored?: { id: string
   if (!options || typeof options !== "object" || Array.isArray(options) || (options.url !== undefined && (typeof options.url !== "string" || options.url.length > 8192)) || (options.active !== undefined && typeof options.active !== "boolean")) throw new Error("Invalid tab options");
   if (!restored && tabs.size >= 100) throw new Error("The maximum of 100 open tabs has been reached");
   const id = restored?.id ?? randomUUID();
-  const ses = session.fromPartition(agent ? `agent-${id}` : `persist:browser-tab-${id}`);
+  const ses = session.fromPartition(browserSessionPartition(id, agent));
   const view = new WebContentsView({
     webPreferences: {
       session: ses,
