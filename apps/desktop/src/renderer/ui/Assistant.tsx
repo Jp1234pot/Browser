@@ -36,18 +36,13 @@ const pretty = (value: unknown) => {
     return raw.slice(0, 6000) + (raw.length > 6000 ? "\n…[output truncated]" : "");
   }
 };
-function ApprovalCountdown({ expiresAt }: { expiresAt: number }) {
-  const [now, setNow] = useState(Date.now());
-  useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 250);
-    return () => clearInterval(timer);
-  }, []);
-  const seconds = Math.max(0, Math.ceil((expiresAt - now) / 1000));
-  return <span className={seconds <= 10 ? "font-semibold text-red-300" : "text-amber-200"}>{seconds > 0 ? "Expires in " + seconds + "s" : "Approval expired"}</span>;
-}
+
 function ToolCard({ item, onApprove }: { item: TimelineItem; onApprove: (item: TimelineItem, decision: "once" | "allow" | "deny") => void }) {
   const [expanded, setExpanded] = useState(false);
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => { const timer = setInterval(() => setNow(Date.now()), 250); return () => clearInterval(timer); }, []);
   const approval = item.approvalRequest;
+  const expired = Boolean(approval && now >= approval.expiresAt);
   return <article className="rounded-xl border border-slate-700 bg-slate-800/80 p-3 text-xs">
     <div className="flex items-center justify-between gap-2">
       <span className="min-w-0 break-all font-semibold text-indigo-300">{item.call?.name ?? (approval ? approval.serverId + ":" + approval.toolName : "Tool call")}</span>
@@ -68,11 +63,11 @@ function ToolCard({ item, onApprove }: { item: TimelineItem; onApprove: (item: T
         <pre className="mt-1 max-h-32 overflow-auto whitespace-pre-wrap break-all rounded-lg bg-black/30 p-2 text-[10px]">{approval.argumentsPreview}</pre>
       </details>
       {item.pending && <div className="space-y-2">
-        <div className="flex items-center justify-between"><ApprovalCountdown expiresAt={approval.expiresAt} /><span className="text-[10px] text-slate-500">Main-process approval</span></div>
+        <div className="flex items-center justify-between"><span className={expired ? "font-semibold text-red-300" : "text-amber-200"}>{expired ? "Approval expired" : "Expires in " + Math.ceil((approval.expiresAt - now) / 1000) + "s"}</span><span className="text-[10px] text-slate-500">Main-process approval</span></div>
         <div className="flex flex-wrap gap-2">
-          <button onClick={() => onApprove(item, "once")} className="rounded-lg bg-indigo-500 px-3 py-2">Allow once</button>
-          {approval.allowSession && <button onClick={() => onApprove(item, "allow")} className="rounded-lg border border-emerald-700 px-3 py-2 text-emerald-300">Allow for origin this session</button>}
-          <button onClick={() => onApprove(item, "deny")} className="rounded-lg border border-red-900 px-3 py-2 text-red-300">Cancel / deny</button>
+          <button disabled={expired} onClick={() => onApprove(item, "once")} className="rounded-lg bg-indigo-500 px-3 py-2 disabled:opacity-40">Allow once</button>
+          {approval.allowSession && <button disabled={expired} onClick={() => onApprove(item, "allow")} className="rounded-lg border border-emerald-700 px-3 py-2 text-emerald-300 disabled:opacity-40">Allow for origin this session</button>}
+          <button disabled={expired} onClick={() => onApprove(item, "deny")} className="rounded-lg border border-red-900 px-3 py-2 text-red-300 disabled:opacity-40">Cancel / deny</button>
         </div>
       </div>}
     </div>}
