@@ -156,6 +156,28 @@ function modelMessages(_provider: LlmConfig["provider"], messages: any[]) { retu
 function displayArguments(value: Record<string, unknown>, hideValues = false): Record<string, unknown> {
   return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, hideValues && key === "value" || /(token|secret|password|api[-_]?key|authorization|cookie)/i.test(key) ? "[redacted]" : item && typeof item === "object" && !Array.isArray(item) ? displayArguments(item as Record<string, unknown>) : item]));
 }
+function cassetteModelMessage(message: any) {
+  const copy = structuredClone(message);
+  if (Array.isArray(copy.tool_calls)) {
+    for (const call of copy.tool_calls) {
+      if (typeof call?.function?.arguments !== "string") continue;
+      try {
+        const args = JSON.parse(call.function.arguments);
+        call.function.arguments = JSON.stringify(displayArguments(args, call.function.name === "browser_fill"));
+      } catch {
+        call.function.arguments = "[redacted invalid tool arguments]";
+      }
+    }
+  }
+  if (Array.isArray(copy.content)) {
+    for (const block of copy.content) {
+      if (block?.type === "tool_use" && block.input && typeof block.input === "object" && !Array.isArray(block.input)) {
+        block.input = displayArguments(block.input, block.name === "browser_fill");
+      }
+    }
+  }
+  return copy;
+}
 function untrustedToolData(binding: ToolBinding, value: unknown) {
   if (!binding.serverId && binding.name === "browser_read_page" && value && typeof value === "object" && "observations" in value && Array.isArray(value.observations)) {
     const observations = value.observations as Array<{ origin?: unknown; frameDepth?: unknown; isCrossOrigin?: unknown; content?: unknown }>;
@@ -330,7 +352,7 @@ async function runSessionWithCassette(sessionId: string, userMessage: string, ru
         emit({ type: "token", text: token });
       });
       session.messages.push(result.assistantMessage);
-      cassette.appendLlmResponse({ turn, message: result.assistantMessage });
+      cassette.appendLlmResponse({ turn, message: cassetteModelMessage(result.assistantMessage) });
       await appendTrace(sessionId, runId, trace, { type: "llm-response", turn, responseHash: createHash("sha256").update(JSON.stringify(result.assistantMessage)).digest("hex"), toolCallCount: result.toolCalls.length });
       if (result.toolCalls.length > MAX_TOOL_CALLS_PER_TURN) throw new Error("Model requested more than 12 tools in one turn");
       if (!result.toolCalls.length) {
@@ -368,7 +390,7 @@ async function runSessionWithCassette(sessionId: string, userMessage: string, ru
         emit({ type: "tool-start", call, domain: binding.domain });
         cassette.appendToolCall({
           callId: call.id, tool: binding.name, ...(binding.serverId ? { serverId: binding.serverId } : {}), origin: binding.domain,
-          argsHash: hashArguments(requested.arguments), arguments: requested.arguments,
+          argsHash: hashArguments(requested.arguments), arguments: displayArguments(requested.arguments, binding.name === "browser_fill"),
           schemaHash: createHash("sha256").update(JSON.stringify(binding.schema)).digest("hex")
         });
         const scope = scopeKey(binding, requested.arguments);
