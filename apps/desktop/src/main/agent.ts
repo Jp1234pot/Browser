@@ -23,6 +23,8 @@ const MAX_TOOL_ARGUMENTS = 64000;
 const MAX_SESSIONS = 24;
 const MAX_HISTORY_MESSAGES = 60;
 const MAX_ASSISTANT_CHARS = 32000;
+const MAX_RUN_TOOL_CALLS = 24;
+const MAX_RUN_TOOL_OUTPUT_CHARS = 64000;
 
 function emit(event: AgentEvent) {
   for (const contents of surfaces()) if (!contents.isDestroyed()) contents.send("agent:event", event);
@@ -204,6 +206,8 @@ async function runSession(sessionId: string, userMessage: string) {
       input_schema: binding.schema
     }));
     let streamedChars = 0;
+    let runToolCalls = 0;
+    let runToolOutputChars = 0;
     for (let turn = 0; turn < MAX_TURNS; turn++) {
       if (signal.aborted) throw new Error("Request cancelled");
       emit({ type: "status", message: turn === 0 ? "Thinking…" : "Continuing with tool results…" });
@@ -220,6 +224,7 @@ async function runSession(sessionId: string, userMessage: string) {
       }
       for (const requested of result.toolCalls) {
         if (signal.aborted) throw new Error("Request cancelled");
+        if (++runToolCalls > MAX_RUN_TOOL_CALLS) throw new Error("Agent run reached the 24 tool-call budget. Start a new request to continue.");
         const binding = bindings.find(item => item.modelName === requested.name);
         if (!binding) {
           const error = "The model requested a tool that is no longer available.";
@@ -263,6 +268,8 @@ async function runSession(sessionId: string, userMessage: string) {
           const output = await executeBinding(binding, requested.arguments, signal, approved, requested.id);
           if (output && typeof output === "object" && "isError" in output && output.isError === true) throw new Error(jsonOutput(output));
           const serialized = untrustedToolData(binding, output);
+          runToolOutputChars += serialized.length;
+          if (runToolOutputChars > MAX_RUN_TOOL_OUTPUT_CHARS) throw new Error("Agent run exceeded its 64,000-character tool-output budget.");
           emit({ type: "tool-result", callId: call.id, result: eventOutput(output), durationMs: Date.now() - started });
           if (config.provider === "anthropic") session.messages.push({ role: "user", content: [{ type: "tool_result", tool_use_id: call.id, content: serialized }] });
           else session.messages.push({ role: "tool", tool_call_id: call.id, content: serialized });
