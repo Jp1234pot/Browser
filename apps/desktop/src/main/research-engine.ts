@@ -105,7 +105,7 @@ export type ReadablePage = {
 };
 
 function normalizeText(value: unknown, max = 12000) {
-  return String(value ?? "").replace(/\\u0000/g, "").replace(/[\\t\\r ]+/g, " ").replace(/\\n{3,}/g, "\\n\\n").trim().slice(0, max);
+  return String(value ?? "").split(String.fromCharCode(0)).join("").replace(/[ \t\r]+/g, " ").replace(/\n{3,}/g, "\n\n").trim().slice(0, max);
 }
 
 export function extractReadableContent(input: {
