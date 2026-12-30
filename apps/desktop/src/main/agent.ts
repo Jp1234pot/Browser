@@ -95,7 +95,7 @@ function toolBindings(): ToolBinding[] {
   }));
   for (const server of getMcpServers()) {
     if (!server.enabled || server.status !== "connected") continue;
-    for (const primitive of server.primitives.filter(item => item.kind === "tool")) {
+    for (const primitive of server.primitives.filter(item => item.kind === "tool" && item.enabled === true)) {
       const suffix = createHash("sha1").update(primitive.name).digest("hex").slice(0, 10);
       const modelName = `mcp_${server.id.replace(/-/g, "").slice(0, 12)}_${suffix}`;
       bindings.push({
