@@ -37,6 +37,20 @@ export interface McpServerStatus { id: string; name: string; status: McpConnecti
 export type LlmProvider = "openai-compatible" | "anthropic";
 export interface LlmConfig { provider: LlmProvider; baseUrl: string; model: string; apiKey: string; }
 export interface AgentToolCall { id: string; name: string; serverId?: string; arguments: Record<string, unknown>; }
+export interface AgentMutationEvidence {
+  tool: string;
+  beforeUrl: string;
+  afterUrl: string;
+  urlChanged: boolean;
+  titleChanged: boolean;
+  domChanged: boolean;
+  domTruncated: boolean;
+  elementsBefore: number;
+  elementsAfter: number;
+  storageChanges: Array<{ area: "localStorage" | "sessionStorage"; key: string; change: "added" | "removed" | "changed" }>;
+  cookieChanges: Array<{ cookie: string; change: "added" | "removed" | "changed" }>;
+  formChanges: Array<{ field: string; change: "added" | "removed" | "changed"; sensitive: boolean }>;
+}
 export type AgentEvent =
   | { type: "session"; sessionId: string }
   | { type: "token"; text: string }
@@ -44,7 +58,7 @@ export type AgentEvent =
   | { type: "tool-start"; call: AgentToolCall; domain: string }
   | { type: "approval"; approvalId: string; call: AgentToolCall; domain: string; reason: string }
   | { type: "human-question"; questionId: string; callId: string; question: string }
-  | { type: "tool-result"; callId: string; result: unknown; durationMs: number; error?: string }
+  | { type: "tool-result"; callId: string; result: unknown; durationMs: number; error?: string; mutationEvidence?: AgentMutationEvidence; mutationCaptureError?: string }
   | { type: "done" }
   | { type: "error"; message: string };
 export interface AgentAPI {
