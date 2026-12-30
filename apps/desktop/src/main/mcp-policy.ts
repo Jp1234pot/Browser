@@ -9,8 +9,12 @@ export function matchesDomain(origin: string, rule: string) {
   } catch { return false; }
 }
 
+export function findDeniedOrigin(origins: string[], rules: string[]) {
+  return origins.find(origin => rules.some(rule => matchesDomain(origin, rule)));
+}
+
 export function isDomainDenied(origin: string, rules: string[]) {
-  return rules.some(rule => matchesDomain(origin, rule));
+  return findDeniedOrigin([origin], rules) !== undefined;
 }
 
 export function classifyMcpRisk(name: string, annotations?: McpPrimitive["annotations"]): McpRiskKind {
