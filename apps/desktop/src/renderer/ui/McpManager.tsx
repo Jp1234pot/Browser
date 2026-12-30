@@ -90,7 +90,7 @@ export default function McpManager({ onToolResult }: { onToolResult?: (requestId
       <p className="text-[11px] leading-4 text-slate-400">Exposes Browser research and isolated automation through MCP Apps. The endpoint binds to 127.0.0.1 only and rejects public hosts, DNS-rebinding hosts and untrusted browser origins.</p>
       {chatgptStatus?.url && <code className="block break-all rounded bg-black/30 p-2 text-[10px]">{chatgptStatus.url}</code>}
       <button type="button" disabled={chatgptBusy} onClick={() => void toggleChatGPT()} className="w-full rounded-lg bg-indigo-500 px-3 py-2 text-xs disabled:opacity-50">{chatgptBusy ? "Working…" : chatgptStatus?.running ? "Stop local bridge" : "Start local bridge"}</button>
-      <p className="text-[10px] leading-4 text-amber-200">{chatgptStatus?.warning ?? "Remote ChatGPT access is not enabled. OAuth and a trusted HTTPS relay are required before this endpoint can be exposed."}</p>
+      <p className="text-[10px] leading-4 text-amber-200">{chatgptStatus?.warning ?? "ChatGPT cannot reach loopback directly. Use its Secure MCP Tunnel (if available), not a public tunnel. Other remote hosting needs authenticated HTTPS."}</p>
     </article>
     <form onSubmit={add} className="space-y-2 rounded-xl border border-slate-700 bg-slate-800/70 p-3">
       <p className="text-xs font-medium">Add server</p>

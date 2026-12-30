@@ -459,7 +459,7 @@ function status(): ChatGPTMcpStatus {
     scope: "loopback-only",
     remoteReady: false,
     toolCount: 18,
-    warning: "Local-only MCP endpoint. ChatGPT cloud access remains disabled until OAuth authentication and a trusted HTTPS relay are configured."
+    warning: "Local-only MCP endpoint. ChatGPT cloud cannot reach loopback directly. On eligible ChatGPT accounts or workspaces, use Secure MCP Tunnel; never expose this endpoint through a public tunnel. Other remote hosting requires OAuth and HTTPS."
   };
 }
 
