@@ -483,7 +483,7 @@ export function registerMcpIpc(assertTrusted: (event: Electron.IpcMainInvokeEven
       throw error;
     } finally { toolCalls.delete(requestId); }
   });
-  registerMcpApprovalResolveHandler(ipcMain, event => assertTrusted(event as Electron.IpcMainInvokeEvent), pendingApprovals);
+  registerMcpApprovalResolveHandler(ipcMain, assertTrusted, pendingApprovals);
   ipcMain.handle(IPC.mcpCancelTool, (event, requestId: string) => {
     assertTrusted(event);
     toolCalls.get(requestId)?.abort("Cancelled by user");
