@@ -22,10 +22,11 @@ function resolveRuntimeDirectories(paths: string[], homeRoot: string | undefined
   return paths.filter(path => existsSync(path)).map(path => {
     const resolved = realpathSync(path);
     if (!statSync(resolved).isDirectory()) throw new Error("MCP runtime cache path must be a directory.");
-    const insideHome = Boolean(homeRoot && homeRoot !== "/" && resolved !== homeRoot && within(resolved, homeRoot));
+    const cacheRoots = homeRoot && homeRoot !== "/" ? [join(homeRoot, ".cache"), join(homeRoot, "Library", "Caches")] : [];
+    const insideCache = cacheRoots.some(root => resolved !== root && within(resolved, root));
     const insideWorkspace = within(resolved, workspaceRoot);
     const insideSystem = standardRoots.some(root => within(resolved, root));
-    if (!insideHome && !insideWorkspace && !insideSystem) throw new Error("MCP runtime cache must be a narrow directory inside the selected workspace, user home, or a standard system runtime.");
+    if (!insideCache && !insideWorkspace && !insideSystem) throw new Error("MCP runtime cache must be a narrow browser-cache directory inside the selected workspace, user cache, or a standard system runtime.");
     return resolved;
   });
 }
