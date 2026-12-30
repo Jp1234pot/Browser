@@ -81,7 +81,7 @@ export function createPinnedMcpFetch(endpoint: URL): typeof fetch {
           return;
         }
         const status = incoming.statusCode ?? 502;
-        const stream = status === 204 || status === 304 ? null : Readable.toWeb(incoming);
+        const stream = status === 204 || status === 304 ? null : Readable.toWeb(incoming) as unknown as ReadableStream<Uint8Array>;
         resolve(new Response(stream, { status, statusText: incoming.statusMessage, headers: responseHeaders(incoming.headers) }));
       });
       outgoing.setTimeout(REQUEST_TIMEOUT, () => outgoing.destroy(new Error("MCP HTTP request timed out.")));
