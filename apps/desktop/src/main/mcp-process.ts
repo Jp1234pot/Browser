@@ -1,5 +1,5 @@
 import { existsSync, realpathSync } from "node:fs";
-import { dirname, isAbsolute, join, relative, resolve, win32 } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, resolve, win32 } from "node:path";
 
 export type McpProcessPlatform = "linux" | "darwin" | "win32" | string;
 export type McpProcessLaunch = { command: string; args: string[]; env: Record<string, string>; cwd?: string; sandboxed: boolean; isolation: string };
@@ -45,7 +45,8 @@ export function buildMcpProcessLaunch(input: {
       const workspaceRoot = realpathSync(cwd);
       const standardRoots = ["/usr", "/bin", "/sbin", "/lib", "/lib64", "/opt"];
       const within = (value: string, root: string) => value === root || value.startsWith(root.endsWith("/") ? root : root + "/");
-      if (workspaceRoot === "/" || workspaceRoot === env.HOME || workspaceRoot === "/home" || workspaceRoot === "/root" || within(workspaceRoot, "/workspace") || within(workspaceRoot, "/runtime")) throw new Error("Linux stdio MCP requires a narrow working directory; do not use the filesystem root or home directory.");
+      const homeRoot = env.HOME && existsSync(env.HOME) ? realpathSync(env.HOME) : undefined;
+      if (workspaceRoot === "/" || workspaceRoot === homeRoot || workspaceRoot === "/home" || workspaceRoot === "/root" || within(workspaceRoot, "/workspace") || within(workspaceRoot, "/runtime")) throw new Error("Linux stdio MCP requires a narrow working directory; do not use the filesystem root or home directory.");
       const commandCandidate = isAbsolute(command) ? command : command.includes("/") ? resolve(cwd, command) : findExecutable(command, env, "linux");
       if (!commandCandidate || !existsSync(commandCandidate)) throw new Error("Linux MCP command could not be resolved to an executable inside the sandbox.");
       const commandPath = realpathSync(commandCandidate);
@@ -62,6 +63,7 @@ export function buildMcpProcessLaunch(input: {
       const sandboxCommand = mapPath(commandPath);
       const bridgeRealPath = input.egressBridgePath && existsSync(input.egressBridgePath) ? realpathSync(input.egressBridgePath) : input.egressBridgePath;
       const sandboxBridge = bridgeRealPath ? mapPath(bridgeRealPath) : undefined;
+      const sandboxSocketPath = "/runtime/egress/" + basename(input.egressSocketPath);
       const sandboxProcessExec = mapPath(realpathSync(process.execPath));
       const runtimeMountArgs: string[] = ["--tmpfs", "/runtime"];
       for (const mount of runtimeMounts) runtimeMountArgs.push("--dir", mount.target, "--ro-bind", mount.source, mount.target);
@@ -70,14 +72,15 @@ export function buildMcpProcessLaunch(input: {
         "--die-with-parent", "--new-session", "--unshare-user", "--unshare-pid", "--unshare-net", "--cap-add", "CAP_NET_ADMIN",
         "--ro-bind", "/", "/", "--tmpfs", "/workspace", "--ro-bind", workspaceRoot, "/workspace",
         ...runtimeMountArgs,
-        "--tmpfs", "/home", "--tmpfs", "/root", "--tmpfs", "/tmp", "--tmpfs", "/run",
+        "--dir", "/runtime/egress", "--ro-bind", input.egressSocketDir, "/runtime/egress",
+        "--tmpfs", "/home", "--tmpfs", "/root", "--tmpfs", "/tmp", "--tmpfs", "/run", "--tmpfs", "/var/tmp",
         "--tmpfs", "/var/log", "--tmpfs", "/var/cache", "--tmpfs", "/var/lib", "--tmpfs", "/var/spool",
         "--tmpfs", "/mnt", "--tmpfs", "/media", "--dev", "/dev", "--proc", "/proc",
         "--dir", "/tmp/mcp-home", "--ro-bind", input.egressSocketDir, input.egressSocketDir,
         "--clearenv", "--setenv", "PATH", sandboxPath,
         ...Object.entries(env).filter(([key]) => key !== "PATH").flatMap(([key, value]) => ["--setenv", key, value]),
         "--setenv", "HOME", "/tmp/mcp-home", "--setenv", "TMPDIR", "/tmp", "--setenv", "ELECTRON_RUN_AS_NODE", "1",
-        "--chdir", "/workspace", "--", "/bin/sh", "-c", "ip link set lo up && exec \"$@\"", "mcp-egress", sandboxProcessExec, sandboxBridge, input.egressSocketPath, sandboxCommand, ...args
+        "--chdir", "/workspace", "--", "/bin/sh", "-c", "ip link set lo up && exec \"$@\"", "mcp-egress", sandboxProcessExec, sandboxBridge, sandboxSocketPath, sandboxCommand, ...args
       ];
       return {
         command: process.execPath,
