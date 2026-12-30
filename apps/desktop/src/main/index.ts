@@ -306,7 +306,10 @@ async function createWindow(): Promise<void> {
   else publishTabs();
   setBrowserToolHost({
     getActivePage: (tabId?: string) => {
-      const active = tabs.get(tabId ?? activeTabId ?? "");
+      const active = tabId ? tabs.get(tabId) : (() => {
+        const current = tabs.get(activeTabId ?? "");
+        return current && !current.state.agent ? current : [...tabs.values()].find(item => !item.state.agent);
+      })();
       return active ? { state: active.state, webContents: active.view.webContents } : undefined;
     },
     createAgentPage: async (url: string) => {
