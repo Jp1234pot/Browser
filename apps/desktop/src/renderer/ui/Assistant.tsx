@@ -27,7 +27,7 @@ function safeRendererValue(value: unknown, key = "", depth = 0): unknown {
 const pretty = (value: unknown) => {
   try {
     const parsed = typeof value === "string" ? JSON.parse(value) : value;
-    const safe = JSON.stringify(safeRendererValue(parsed), null, 2);
+    const safe = JSON.stringify(safeRendererValue(parsed), null, 2) ?? String(parsed);
     return safe.length > 12000 ? safe.slice(0, 12000) + "\n…[output truncated]" : safe;
   } catch {
     const raw = (typeof value === "string" ? value : String(value))
