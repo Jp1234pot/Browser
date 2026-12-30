@@ -76,14 +76,14 @@ export function buildMcpProcessLaunch(input: {
     if (!input.allowUnsandboxed) throw new Error("macOS stdio MCP isolation requires sandbox-exec. This runtime is unavailable; explicitly set BROWSER_MCP_ALLOW_UNSANDBOXED_STDIO=1 to accept an unsandboxed server.");
   } else if (platform === "win32" && input.windowsJobScriptPath && !input.allowUnsandboxed) {
     const powershell = win32.join(env.SYSTEMROOT ?? "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
-    if (!existsSync(powershell)) throw new Error("Windows PowerShell is required for MCP Job Object containment.");
+    if (platform === process.platform && !existsSync(powershell)) throw new Error("Windows PowerShell is required for MCP Job Object containment.");
     return {
       command: powershell,
       args: ["-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", input.windowsJobScriptPath, command, cwd, ...args],
       env: proxyEnv,
       cwd,
       sandboxed: false,
-      isolation: "Windows Job Object: kill-on-close, active-process limit, 50% hard CPU-rate cap, active-process limit, and 8 GiB process/job memory caps; filesystem and network isolation are not provided"
+      isolation: "Windows Job Object: kill-on-close, active-process limit, 50% hard CPU-rate cap and 8 GiB process/job memory caps; filesystem and network isolation are not provided"
     };
   } else if (platform === "win32" && !input.allowUnsandboxed) {
     throw new Error("Windows MCP Job Object helper is unavailable. The server was blocked rather than launched without process containment.");
