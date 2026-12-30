@@ -1,5 +1,6 @@
 import { app, ipcMain, type IpcMainInvokeEvent, type WebContents } from "electron";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+import { Buffer } from "node:buffer";
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -16,6 +17,7 @@ const WORKSPACE_URI = "ui://browser/workspace-v1.html";
 const APPROVAL_TTL_MS = 60000;
 const TOOL_TIMEOUT_MS = 60000;
 const MAX_QUEUED_CALLS = 8;
+const MAX_REQUEST_BYTES = 4 * 1024 * 1024;
 type Host = { getAgentTabs: (rootTabId?: string) => BrowserTab[]; getSurfaces: () => WebContents[] };
 type PendingApproval = { resolve: (decision: ChatGPTApprovalDecision) => void; timer: ReturnType<typeof setTimeout> };
 let host: Host = { getAgentTabs: () => [], getSurfaces: () => [] };
@@ -32,9 +34,12 @@ export function setChatGPTMcpHost(value: Host) {
 }
 
 function sendEvent(event: AgentEvent) {
+  let sent = false;
   for (const surface of host.getSurfaces()) {
-    if (!surface.isDestroyed()) surface.send(IPC.agentEvent, event);
+    if (surface.isDestroyed()) continue;
+    try { surface.send(IPC.agentEvent, event); sent = true; } catch { /* A closing renderer cannot receive this event. */ }
   }
+  return sent;
 }
 
 function safeUrl(value: string | undefined) {
@@ -96,7 +101,11 @@ function requestApproval(input: {
       resolve("deny");
     }, APPROVAL_TTL_MS);
     pendingApprovals.set(input.approvalId, { resolve, timer });
-    sendEvent(event);
+    if (!sendEvent(event)) {
+      clearTimeout(timer);
+      pendingApprovals.delete(input.approvalId);
+      resolve("deny");
+    }
   });
 }
 
@@ -210,11 +219,11 @@ async function withToolLock<T>(action: () => Promise<T>): Promise<T> {
   finally { release(); }
 }
 
-function textResult(value: unknown, text: string) {
-  const result = value && typeof value === "object" && !Array.isArray(value)
-    ? { structuredContent: value as Record<string, unknown> }
-    : {};
-  return { ...result, content: [{ type: "text" as const, text }] };
+function textResult(value: unknown, fallback: string) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return { content: [{ type: "text" as const, text: fallback }] };
+  let text = fallback;
+  try { text = JSON.stringify(value).slice(0, 24000); } catch { /* Keep the bounded fallback. */ }
+  return { structuredContent: value as Record<string, unknown>, content: [{ type: "text" as const, text }] };
 }
 
 async function buildMcpServer() {
@@ -224,12 +233,12 @@ async function buildMcpServer() {
     import("zod/v4")
   ]);
   const z = zod;
-  const server = new McpServer(
-    { name: "browser", version: "0.1.0", title: "Browser" },
-    { capabilities: { tools: {}, resources: {} } }
-  );
+  const server = new McpServer({ name: "browser", version: "0.1.0", title: "Browser" });
 
-  registerAppResource(server, "browser-workspace", WORKSPACE_URI, {}, async () => ({
+  registerAppResource(server, "browser-workspace", WORKSPACE_URI, {
+    mimeType: RESOURCE_MIME_TYPE,
+    _meta: { ui: { prefersBorder: true, csp: { connectDomains: [], resourceDomains: [] } } }
+  }, async () => ({
     contents: [{
       uri: WORKSPACE_URI,
       mimeType: RESOURCE_MIME_TYPE,
@@ -454,6 +463,22 @@ function status(): ChatGPTMcpStatus {
   };
 }
 
+async function readJsonBody(req: IncomingMessage) {
+  const declaredLength = Number(req.headers["content-length"] ?? 0);
+  if (Number.isFinite(declaredLength) && declaredLength > MAX_REQUEST_BYTES) throw new Error("MCP request body exceeds the 4 MiB limit.");
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of req) {
+    const part = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+    size += part.length;
+    if (size > MAX_REQUEST_BYTES) throw new Error("MCP request body exceeds the 4 MiB limit.");
+    chunks.push(part);
+  }
+  if (!size) return undefined;
+  try { return JSON.parse(Buffer.concat(chunks).toString("utf8")) as unknown; }
+  catch { throw new Error("MCP request body is not valid JSON."); }
+}
+
 function sendJson(res: ServerResponse, code: number, value: unknown) {
   if (res.headersSent) { res.destroy(); return; }
   res.writeHead(code, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
@@ -488,14 +513,28 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse) {
     sendJson(res, 415, { error: "MCP requests must use application/json." });
     return;
   }
+  let parsedBody: unknown;
+  if (req.method === "POST") {
+    try { parsedBody = await readJsonBody(req); }
+    catch (error) {
+      res.setHeader("connection", "close");
+      const message = error instanceof Error ? error.message : "Invalid MCP request body.";
+      sendJson(res, message.includes("4 MiB") ? 413 : 400, { error: message });
+      return;
+    }
+  }
   const [server, { NodeStreamableHTTPServerTransport }] = await Promise.all([
     buildMcpServer(),
     import("@modelcontextprotocol/node")
   ]);
   const transport = new NodeStreamableHTTPServerTransport({ sessionIdGenerator: undefined });
+  res.on("close", () => {
+    void transport.close().catch(() => undefined);
+    void server.close().catch(() => undefined);
+  });
   try {
     await server.connect(transport);
-    await transport.handleRequest(req, res);
+    await transport.handleRequest(req, res, parsedBody);
   } catch (error) {
     sendJson(res, 500, { error: error instanceof Error ? error.message.slice(0, 500) : "MCP request failed." });
   } finally {
