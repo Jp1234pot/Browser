@@ -269,7 +269,7 @@ async function runSession(sessionId: string, userMessage: string) {
           if (output && typeof output === "object" && "isError" in output && output.isError === true) throw new Error(jsonOutput(output));
           const serialized = untrustedToolData(binding, output);
           runToolOutputChars += serialized.length;
-          if (runToolOutputChars > MAX_RUN_TOOL_OUTPUT_CHARS) throw new Error("Agent run exceeded its 64,000-character tool-output budget.");
+          if (runToolOutputChars > MAX_RUN_TOOL_OUTPUT_CHARS) { controller.abort("Agent run exceeded its 64,000-character tool-output budget."); throw new Error("Agent run exceeded its 64,000-character tool-output budget."); }
           emit({ type: "tool-result", callId: call.id, result: eventOutput(output), durationMs: Date.now() - started });
           if (config.provider === "anthropic") session.messages.push({ role: "user", content: [{ type: "tool_result", tool_use_id: call.id, content: serialized }] });
           else session.messages.push({ role: "tool", tool_call_id: call.id, content: serialized });
