@@ -25,6 +25,15 @@ export interface McpServerState {
   primitives: McpPrimitive[];
 }
 export interface McpToolCallResult { result: unknown; durationMs: number; }
+export type McpRiskKind = "read" | "write" | "code" | "file" | "auth" | "form";
+export type McpApprovalDecision = "once" | "allow" | "deny";
+export interface McpApprovalRequest {
+  approvalId: string; callId?: string; serverId: string; toolName: string; risk: McpRiskKind;
+  targetOrigin?: string; targetUrl?: string; argumentsPreview: string; reason: string;
+  allowSession: boolean; expiresAt: number;
+}
+export interface McpToolSummary { serverId: string; name: string; enabled: boolean; risk: McpRiskKind; description?: string; }
+export interface McpServerStatus { id: string; name: string; status: McpConnectionStatus; enabled: boolean; error?: string; }
 export type LlmProvider = "openai-compatible" | "anthropic";
 export interface LlmConfig { provider: LlmProvider; baseUrl: string; model: string; apiKey: string; }
 export interface AgentToolCall { id: string; name: string; serverId?: string; arguments: Record<string, unknown>; }
@@ -68,7 +77,10 @@ export interface BrowserAPI {
     reconnect(serverId: string): Promise<McpServerState[]>;
     callTool(serverId: string, name: string, args: Record<string, unknown>, requestId: string): Promise<McpToolCallResult>;
     cancelToolCall(requestId: string): Promise<void>;
-    approve(approvalId: string, decision: "once" | "allow" | "deny"): Promise<void>;
+    resolveApproval(approvalId: string, decision: McpApprovalDecision): Promise<void>;
+    listTools(serverId?: string): Promise<McpToolSummary[]>;
+    serverStatus(): Promise<McpServerStatus[]>;
+    onApprovalRequest(callback: (request: McpApprovalRequest) => void): () => void;
     onChanged(callback: (servers: McpServerState[]) => void): () => void;
   };
   onTabsChanged(callback: (tabs: BrowserTab[]) => void): () => void;
@@ -80,5 +92,5 @@ export const IPC = {
   historyList: "history:list", historyAutocomplete: "history:autocomplete",
   bookmarksList: "bookmarks:list", bookmarksAdd: "bookmarks:add", bookmarksRemove: "bookmarks:remove",
   mcpList: "mcp:list", mcpAdd: "mcp:add", mcpRemove: "mcp:remove",
-  mcpSetEnabled: "mcp:set-enabled", mcpSetToolEnabled: "mcp:set-tool-enabled", mcpReconnect: "mcp:reconnect", mcpCallTool: "mcp:call-tool", mcpCancelTool: "mcp:cancel-tool", mcpApprove: "mcp:approve", agentSend: "agent:send", agentCancel: "agent:cancel", agentApprove: "agent:approve", agentGetConfig: "agent:get-config", agentSaveConfig: "agent:save-config", agentEvent: "agent:event", mcpChanged: "mcp:changed"
+  mcpSetEnabled: "mcp:set-enabled", mcpSetToolEnabled: "mcp:set-tool-enabled", mcpReconnect: "mcp:reconnect", mcpCallTool: "mcp:call-tool", mcpCancelTool: "mcp:cancel-tool", mcpApprovalRequest: "mcp:approval-request", mcpApprovalResolve: "mcp:approval-resolve", mcpListTools: "mcp:list-tools", mcpServerStatus: "mcp:server-status", agentSend: "agent:send", agentCancel: "agent:cancel", agentApprove: "agent:approve", agentGetConfig: "agent:get-config", agentSaveConfig: "agent:save-config", agentEvent: "agent:event", mcpChanged: "mcp:changed"
 } as const;
