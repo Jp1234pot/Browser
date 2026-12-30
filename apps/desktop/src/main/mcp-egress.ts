@@ -17,6 +17,65 @@ export function isPublicEgressAddress(address: string) {
   const second = parseInt(value.split(":")[1] || "0", 16);
   return value !== "::1" && value !== "::" && !value.startsWith("::") && !value.startsWith("fc") && !value.startsWith("fd") && !/^fe[89ab]/.test(value) && !value.startsWith("ff") && first !== 0x0100 && !(first === 0x2001 && second <= 0x01ff) && !value.startsWith("2001:db8:") && !value.startsWith("2002:") && !value.startsWith("64:ff9b:");
 }
+export function extractTlsServerName(data: Buffer): string | null | undefined {
+  if (data.length < 5) return undefined;
+  if (data[0] !== 22 || data[1] !== 3) return null;
+  const recordLength = data.readUInt16BE(3);
+  if (recordLength > 18432) return null;
+  if (data.length < 5 + recordLength) return undefined;
+  const record = data.subarray(5, 5 + recordLength);
+  if (record.length < 4 || record[0] !== 1) return null;
+  const helloLength = record.readUIntBE(1, 3);
+  if (helloLength + 4 > record.length) return null;
+  const end = helloLength + 4;
+  let offset = 4;
+  if (offset + 34 > end) return null;
+  offset += 34;
+  if (offset + 1 > end) return null;
+  const sessionLength = record[offset++];
+  if (offset + sessionLength + 2 > end) return null;
+  offset += sessionLength;
+  const cipherLength = record.readUInt16BE(offset);
+  offset += 2;
+  if (offset + cipherLength + 1 > end) return null;
+  offset += cipherLength;
+  const compressionLength = record[offset++];
+  if (offset + compressionLength + 2 > end) return null;
+  offset += compressionLength;
+  const extensionsLength = record.readUInt16BE(offset);
+  offset += 2;
+  const extensionsEnd = offset + extensionsLength;
+  if (extensionsEnd > end) return null;
+  while (offset + 4 <= extensionsEnd) {
+    const type = record.readUInt16BE(offset);
+    const length = record.readUInt16BE(offset + 2);
+    offset += 4;
+    if (offset + length > extensionsEnd) return null;
+    if (type === 0) {
+      const extensionEnd = offset + length;
+      if (offset + 2 > extensionEnd) return null;
+      const listLength = record.readUInt16BE(offset);
+      let cursor = offset + 2;
+      const listEnd = cursor + listLength;
+      if (listEnd > extensionEnd) return null;
+      while (cursor + 3 <= listEnd) {
+        const nameType = record[cursor++];
+        const nameLength = record.readUInt16BE(cursor);
+        cursor += 2;
+        if (cursor + nameLength > listEnd) return null;
+        if (nameType === 0) {
+          const host = record.subarray(cursor, cursor + nameLength).toString("ascii").toLowerCase().replace(/\.$/, "");
+          return host && !isIP(host) && /^[a-z0-9.-]+$/.test(host) ? host : null;
+        }
+        cursor += nameLength;
+      }
+      return null;
+    }
+    offset += length;
+  }
+  return null;
+}
+
 function permitted(host: string, allowlist: string[]) {
   return allowlist.some(rule => {
     const value = rule.trim().toLowerCase().replace(/^https?:\/\//, "").replace(/\/$/, "");
@@ -81,9 +140,23 @@ async function handle(socket: Socket, allowlist: string[]) {
     socket.setTimeout(0);
     remote.setTimeout(0);
     if (isConnect) {
-      socket.write("HTTP/1.1 200 Connection Established\r\n\r\n");
-      if (rest.length) remote.write(rest);
-      socket.pipe(remote); remote.pipe(socket);
+      socket.write("HTTP/1.1 200 Connection Established\\r\\n\\r\\n");
+      let handshake = Buffer.alloc(0);
+      const onHandshake = (chunk: Buffer) => {
+        handshake = Buffer.concat([handshake, chunk]);
+        if (handshake.length > 65536) { socket.destroy(); remote.destroy(); return; }
+        const serverName = extractTlsServerName(handshake);
+        if (serverName === undefined) return;
+        socket.off("data", onHandshake);
+        if (!serverName || serverName !== target.host.toLowerCase()) { socket.destroy(); remote.destroy(); return; }
+        socket.setTimeout(0);
+        remote.setTimeout(0);
+        remote.write(handshake);
+        socket.pipe(remote);
+        remote.pipe(socket);
+      };
+      socket.on("data", onHandshake);
+      if (rest.length) onHandshake(rest);
     } else {
       const requestLines = lines.slice(1).filter(Boolean).filter(line => !/^(?:proxy-authorization|proxy-connection|host):/i.test(line));
       const hostHeader = "Host: " + target.host + (target.port === 80 ? "" : ":" + target.port);
