@@ -153,7 +153,27 @@ function modelMessages(_provider: LlmConfig["provider"], messages: any[]) { retu
 function displayArguments(value: Record<string, unknown>, hideValues = false): Record<string, unknown> {
   return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, hideValues && key === "value" || /(token|secret|password|api[-_]?key|authorization|cookie)/i.test(key) ? "[redacted]" : item && typeof item === "object" && !Array.isArray(item) ? displayArguments(item as Record<string, unknown>) : item]));
 }
-function untrustedToolData(binding: ToolBinding, value: unknown) { return quarantineToolData({ origin: binding.domain, source: binding.serverId ? "MCP tool output" : "browser page or browser tool output", frameDepth: null, isCrossOrigin: null }, jsonOutput(value), MAX_TOOL_OUTPUT); }
+function untrustedToolData(binding: ToolBinding, value: unknown) {
+  if (!binding.serverId && binding.name === "browser_read_page" && value && typeof value === "object" && "observations" in value && Array.isArray(value.observations)) {
+    const observations = value.observations as Array<{ origin?: unknown; frameDepth?: unknown; isCrossOrigin?: unknown; content?: unknown }>;
+    const output: string[] = [];
+    let remaining = MAX_TOOL_OUTPUT;
+    for (const observation of observations) {
+      if (remaining < 512) break;
+      const envelope = quarantineToolData({
+        origin: typeof observation.origin === "string" ? observation.origin : binding.domain,
+        source: "browser DOM frame",
+        frameDepth: typeof observation.frameDepth === "number" ? observation.frameDepth : null,
+        isCrossOrigin: typeof observation.isCrossOrigin === "boolean" ? observation.isCrossOrigin : null
+      }, observation.content, remaining);
+      output.push(envelope);
+      remaining -= Buffer.byteLength(envelope, "utf8") + 1;
+    }
+    return output.join("\n");
+  }
+  const source = binding.serverId ? "MCP tool output" : binding.name === "browser_screenshot" ? "browser viewport screenshot; embedded frame provenance is unavailable" : "browser page or browser tool output";
+  return quarantineToolData({ origin: binding.domain, source, frameDepth: null, isCrossOrigin: null }, jsonOutput(value), MAX_TOOL_OUTPUT);
+}
 async function appendTrace(sessionId: string, runId: string, trace: HashChainTrace, event: unknown) {
   trace.append(event);
   const record = trace.snapshot().slice(-1)[0];
