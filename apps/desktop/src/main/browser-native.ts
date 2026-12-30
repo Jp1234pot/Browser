@@ -26,7 +26,7 @@ const target = {
   frameIndex: { type: "integer", minimum: 0, maximum: 31 }
 };
 const targetRequired: string[] = [];
-const targetSchema = (extra: Record<string, unknown>, required: string[] = targetRequired) => schema({ ...target, ...extra, anyOf: [{ type: "object", required: ["refId"] }, { type: "object", required: ["selector"] }, { type: "object", required: ["role", "name"] }, { type: "object", required: ["text"] }] }, required);
+const targetSchema = (extra: Record<string, unknown>, required: string[] = targetRequired) => ({ type: "object", properties: { ...target, ...extra }, required, additionalProperties: false, anyOf: [{ type: "object", required: ["refId"] }, { type: "object", required: ["selector"] }, { type: "object", required: ["role", "name"] }, { type: "object", required: ["text"] }] });
 
 export const nativeBrowserTools = [
   { name: "browser_navigate", description: "Navigate the selected Agent tab, record redirects, and classify navigation failures. Only HTTP and HTTPS are allowed.", input_schema: schema({ url: { type: "string", minLength: 8, maxLength: 8192 } }, ["url"]), annotations: { readOnlyHint: false, destructiveHint: false } },
