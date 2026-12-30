@@ -75,7 +75,10 @@ function riskRequiresPrompt(risk: RiskKind) { return risk !== "read"; }
 function approvalScope(origin: string, risk: RiskKind) { return origin + "|" + risk; }
 function safeApprovalValue(value: unknown, key = "", depth = 0): unknown {
   if (/(token|secret|password|api[-_]?key|authorization|cookie|credential|session)/i.test(key)) return "[redacted]";
-  if (typeof value === "string") return value.length > 240 ? value.slice(0, 240) + "…[truncated]" : value;
+  if (typeof value === "string") {
+    const safe = /(url|uri|href|endpoint)/i.test(key) ? approvalUrl(value) ?? value : value;
+    return safe.length > 240 ? safe.slice(0, 240) + "…[truncated]" : safe;
+  }
   if (value == null || typeof value === "number" || typeof value === "boolean") return value;
   if (depth >= 4) return "[nested value omitted]";
   if (Array.isArray(value)) return value.slice(0, 8).map(item => safeApprovalValue(item, key, depth + 1)).concat(value.length > 8 ? ["…[items omitted]"] : []);
@@ -96,9 +99,10 @@ function approvalUrl(value?: string) {
     return url.toString().slice(0, 1000);
   } catch { return undefined; }
 }
-function approvalArguments(args: Record<string, unknown>) {
+function approvalArguments(args: Record<string, unknown>, config: McpServerConfig) {
   try {
-    const value = JSON.stringify(safeApprovalValue(args));
+    let value = JSON.stringify(safeApprovalValue(args));
+    for (const secret of configSecrets(config)) value = value.split(secret).join("[redacted]");
     return value.length > 4096 ? value.slice(0, 4096) + "…[truncated]" : value;
   } catch { return "[arguments unavailable]"; }
 }
@@ -157,7 +161,7 @@ async function authorizeMcpCall(entry: Entry, name: string, args: Record<string,
     risk === "form" ? "This tool can submit or send form data." :
     outsideAllowlist ? "The target is outside the configured MCP domain allowlist." :
     "This tool can modify a page or external state.";
-  const decision = await requestMcpApproval({ serverId: entry.config.id, toolName: name, targetUrl, targetOrigin, risk, reason, allowSession: sessionEligible, argumentsPreview: approvalArguments(args), callId }, signal);
+  const decision = await requestMcpApproval({ serverId: entry.config.id, toolName: name, targetUrl, targetOrigin, risk, reason, allowSession: sessionEligible, argumentsPreview: approvalArguments(args, entry.config), callId }, signal);
   if (decision === "deny") throw new McpToolCallError("MCP_APPROVAL_DENIED", "The user denied this MCP tool call.");
   if (decision === "allow" && sessionEligible && grantKey) sessionGrants.add(grantKey);
 }
