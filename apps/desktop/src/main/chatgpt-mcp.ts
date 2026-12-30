@@ -395,15 +395,15 @@ async function buildMcpServer() {
     return { page: makePageEnvelope(result, "dom", currentUrl(rootId)) };
   }, false, false, true);
 
-  register("browser_scroll", "Scroll the isolated Agent tab. This changes the page viewport and requires Browser approval.", z.object({
+  register("browser_scroll", "Scroll the isolated Agent tab. Scrolling is a low-risk viewport operation and does not require approval.", z.object({
     direction: z.enum(["up", "down", "left", "right"]),
     amount: z.number().int().min(50).max(3000).optional(),
     containerSelector: z.string().max(2048).optional(),
     settleMs: z.number().int().min(100).max(5000).optional()
-  }).strict(), false, async args => {
+  }).strict(), true, async args => {
     const rootId = await ensureAgentRoot();
-    return executeApproved("browser_scroll", args, rootId, { targetUrl: currentUrl(rootId), reason: "Scroll the isolated Agent page and trigger any resulting lazy-loaded content." });
-  });
+    return invokeNative("browser_scroll", args, rootId);
+  }, false, false);
 
   register("browser_select", "Select an option in a page select control. Requires Browser approval.", z.object({
     selector: z.string().min(1).max(2048),
@@ -436,10 +436,10 @@ async function buildMcpServer() {
     });
   }, false, true, true);
 
-  register("browser_hover", "Hover over a page element in the isolated Agent tab. Requires Browser approval.", z.object({ selector: z.string().min(1).max(2048) }).strict(), false, async args => {
+  register("browser_hover", "Hover over a page element in the isolated Agent tab. Hover is a low-risk pointer operation and does not require approval.", z.object({ selector: z.string().min(1).max(2048) }).strict(), true, async args => {
     const rootId = await ensureAgentRoot();
-    return executeApproved("browser_hover", args, rootId, { targetUrl: currentUrl(rootId), reason: "Move the pointer over the selected page element." });
-  });
+    return invokeNative("browser_hover", args, rootId);
+  }, false, false);
 
   return server;
 }
