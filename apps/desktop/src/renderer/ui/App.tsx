@@ -28,6 +28,9 @@ function ChromeSurface() {
     return () => clearTimeout(timer);
   }, [address]);
   useEffect(() => { void window.browser.bookmarks.list().then(setBookmarks); }, [active?.url]);
+  useEffect(() => {
+    void window.browser.chrome.setExpanded(Boolean(library || (showSuggestions && address.trim())));
+  }, [library, showSuggestions, address]);
 
   async function goTo(value: string) {
     setAddress(value);
