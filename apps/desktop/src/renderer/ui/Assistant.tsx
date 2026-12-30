@@ -167,7 +167,11 @@ export default function Assistant() {
       } else if (event.type === "approval") {
         setItems(current => [...current, { id: event.approvalId, kind: "approval", call: event.call, domain: event.domain, text: event.reason, approvalId: event.approvalId, pending: true }]);
       } else if (event.type === "human-question") {
-        setItems(current => [...current, { id: event.callId, kind: "question", questionId: event.questionId, question: event.question, status: "waiting", pending: true }]);
+        setItems(current => {
+          const index = current.findIndex(item => item.id === event.callId);
+          const question = { kind: "question" as const, questionId: event.questionId, question: event.question, status: "waiting", pending: true };
+          return index < 0 ? [...current, { id: event.callId, ...question }] : current.map((item, i) => i === index ? { ...item, ...question } : item);
+        });
         setProgress("Waiting for your answer…");
       } else if (event.type === "tool-result") {
         setItems(current => current.map(item => item.id === event.callId ? { ...item, status: event.error ? (String(event.error).includes("MCP_APPROVAL_DENIED") ? "denied" : "error") : "completed", pending: false, result: pretty(event.result), error: event.error ? pretty(event.error) : undefined, durationMs: event.durationMs } : item));

@@ -176,7 +176,7 @@ async function executeBinding(binding: ToolBinding, args: Record<string, unknown
   const timer = setTimeout(() => {
     controller.abort("Tool call timed out");
     rejectStopped(new Error("Tool call timed out"));
-  }, 60000);
+  }, binding.name === "ask_human" ? 240000 : 60000);
   try {
     if (binding.serverId) {
       if (!isMcpToolEnabled(binding.serverId, binding.name)) throw new Error("MCP tool consent was revoked. Enable it again before use.");
