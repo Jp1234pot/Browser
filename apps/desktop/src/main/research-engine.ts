@@ -82,7 +82,8 @@ export class HttpSearchProvider implements SearchProvider {
 
 export class BrowserTabSearchProvider implements SearchProvider {
   readonly id = "browser-tab";
-  constructor(private readonly searchInTab: (query: string, signal?: AbortSignal) => Promise<SearchResult[]>) {}
+  private readonly searchInTab: (query: string, signal?: AbortSignal) => Promise<SearchResult[]>;
+  constructor(searchInTab: (query: string, signal?: AbortSignal) => Promise<SearchResult[]>) { this.searchInTab = searchInTab; }
   search(query: string, signal?: AbortSignal) {
     if (!query.trim() || query.length > 2000) throw new TypeError("Search query must contain 1 to 2000 characters.");
     return this.searchInTab(query, signal);
