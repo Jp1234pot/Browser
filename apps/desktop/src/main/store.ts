@@ -100,15 +100,15 @@ export function listHistory(query = "", limit = 100): HistoryEntry[] {
 }
 export function autocomplete(query: string, limit = 8): Suggestion[] {
   const term = "%" + query.replace(/[\\%_]/g, "\\$&") + "%";
-  return rows<Suggestion>(`SELECT h.url,h.title,h.visit_count AS visitCount,h.last_visited AS lastVisited,
-    CASE WHEN b.url IS NULL THEN 'history' ELSE 'bookmark' END AS source,
-    CASE WHEN b.url IS NULL THEN 0 ELSE 1 END AS bookmarked
-    FROM history h LEFT JOIN bookmarks b ON b.url=h.url
-    WHERE ?='' OR h.url LIKE ? ESCAPE '\\' OR h.title LIKE ? ESCAPE '\\'
-    UNION
-    SELECT b.url,b.title,0 AS visitCount,b.created_at AS lastVisited,'bookmark' AS source,1 AS bookmarked
-    FROM bookmarks b WHERE b.url LIKE ? ESCAPE '\\' OR b.title LIKE ? ESCAPE '\\'
-    ORDER BY bookmarked DESC,lastVisited DESC LIMIT ?`, [query, term, term, term, term, Math.max(1, Math.min(20, limit))]);
+  return rows<Suggestion>(`SELECT b.url,b.title,COALESCE(h.visit_count,0) AS visitCount,
+    COALESCE(h.last_visited,b.created_at) AS lastVisited,'bookmark' AS source,1 AS bookmarked
+    FROM bookmarks b LEFT JOIN history h ON h.url=b.url
+    WHERE ?='' OR b.url LIKE ? ESCAPE '\\' OR b.title LIKE ? ESCAPE '\\'
+    UNION ALL
+    SELECT h.url,h.title,h.visit_count AS visitCount,h.last_visited AS lastVisited,'history' AS source,0 AS bookmarked
+    FROM history h WHERE (?='' OR h.url LIKE ? ESCAPE '\\' OR h.title LIKE ? ESCAPE '\\')
+      AND NOT EXISTS (SELECT 1 FROM bookmarks b WHERE b.url=h.url)
+    ORDER BY bookmarked DESC,lastVisited DESC LIMIT ?`, [query, term, term, query, term, term, Math.max(1, Math.min(20, limit))]); [query, term, term, term, term, Math.max(1, Math.min(20, limit))]);
 }
 export function updateVisitTitle(url: string, title: string) { transaction(() => database().run("UPDATE history SET title=? WHERE url=?", [title.slice(0,500), url])); }
 export function listBookmarks(): Bookmark[] {
