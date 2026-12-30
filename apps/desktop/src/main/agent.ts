@@ -6,6 +6,7 @@ import { join } from "node:path";
 import type { AgentEvent, AgentToolCall, LlmConfig } from "@browser/shared";
 import { callMcpTool, getMcpServers, getMcpToolDomain } from "./mcp-host";
 import { browserTools, browserToolDomain, callBrowserTool, getActiveBrowserTabId, getActiveBrowserPageUrl, createAgentBrowserPage, closeAgentBrowserPage } from "./browser-tools";
+import { nativeBrowserTools, callNativeBrowserTool, isNativeBrowserTool } from "./browser-native";
 import { createLlmClient, type ModelTool } from "./llm-client";
 import { isMcpToolEnabled } from "./store";
 import { consumeCapability, hashArguments, issueCapability, HashChainTrace, RunCircuitBreaker, quarantineToolData, revokeCapabilities } from "./mcp-security";
@@ -23,7 +24,7 @@ const runContext = new AsyncLocalStorage<AgentCassette | undefined>();
 let surfaces: () => Electron.WebContents[] = () => [];
 const CONFIG_FILE = () => join(app.getPath("userData"), "llm-config.enc");
 const MAX_TURNS = 8;
-const MAX_TOOL_CALLS_PER_TURN = 12;
+const MAX_TOOL_CALLS_PER_TURN = 20;
 const MAX_TOOL_OUTPUT = 24000;
 const MAX_USER_MESSAGE = 16000;
 const MAX_TOOL_ARGUMENTS = 64000;
@@ -104,7 +105,7 @@ function modelSchema(value: unknown, depth = 0): Record<string, unknown> {
   return result;
 }
 function toolBindings(agentTabId: string): ToolBinding[] {
-  const bindings: ToolBinding[] = browserTools.map(tool => ({
+  const bindings: ToolBinding[] = [...browserTools.filter(tool => !["browser_navigate", "browser_click", "browser_fill"].includes(tool.name)), ...nativeBrowserTools].map(tool => ({
     modelName: tool.name, name: tool.name, domain: browserToolDomain(agentTabId), targetTabId: agentTabId,
     annotations: tool.annotations, schema: tool.input_schema, description: tool.description
   }));
@@ -298,7 +299,9 @@ async function executeBinding(binding: ToolBinding, args: Record<string, unknown
     }
     if (!consumeCapability(capability, { runId, origin: binding.domain, toolNamespace: "browser:" + binding.name, argsHash: hashArguments(args) })) throw new Error("Tool call capability is invalid, expired, or already consumed.");
     if (binding.name === "ask_human") return await humanQuestions.ask(runId, callId, String(args.question ?? ""), controller.signal, notice => emit({ type: "human-question", ...notice }));
-    const call = callBrowserTool(binding.name, args, controller.signal, binding.targetTabId, binding.domain);
+    const call = isNativeBrowserTool(binding.name)
+      ? callNativeBrowserTool(binding.name, args, controller.signal, binding.targetTabId)
+      : callBrowserTool(binding.name, args, controller.signal, binding.targetTabId, binding.domain);
     return await Promise.race([call, stopped]);
   } finally {
     clearTimeout(timer);
