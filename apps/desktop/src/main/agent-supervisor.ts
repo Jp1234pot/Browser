@@ -28,6 +28,7 @@ export type AgentRunLease = {
   recordToolOutput(chars: number): number;
   recordAssistantOutput(chars: number): number;
   snapshot(): AgentRunSnapshot;
+  abort(reason?: string): void;
   finish(): void;
 };
 
@@ -97,6 +98,7 @@ export class AgentRunSupervisor {
         return assistantChars;
       },
       snapshot: () => ({ sessionId, runId, startedAt, deadlineAt, toolCalls, toolOutputChars, assistantChars, aborted: controller.signal.aborted }),
+      abort: reason => controller.abort(reason || "Cancelled by user"),
       finish: () => {
         if (finished) return;
         finished = true;
@@ -111,20 +113,12 @@ export class AgentRunSupervisor {
   cancel(sessionId: string, reason = "Cancelled by user") {
     const lease = this.active.get(sessionId);
     if (!lease) return false;
-    const controller = (lease.signal as AbortSignal & { _controller?: AbortController })._controller;
-    if (controller) controller.abort(reason);
-    else {
-      const active = lease as AgentRunLease & { abort?: (reason: string) => void };
-      active.abort?.(reason);
-    }
+    lease.abort(reason);
     return true;
   }
 
   cancelAll(reason = "Browser is shutting down") {
-    for (const lease of this.active.values()) {
-      const active = lease as AgentRunLease & { abort?: (reason: string) => void };
-      active.abort?.(reason);
-    }
+    for (const lease of this.active.values()) lease.abort(reason);
   }
 
   get activeCount() { return this.active.size; }
