@@ -120,3 +120,16 @@ test("MCP schema validation bounds recursion and node expansion", () => {
   for (let i = 0; i < 20; i++) { cursor.next = {}; cursor = cursor.next as Record<string, unknown>; }
   assert.match(validateToolArguments(value, { type: "object", properties: { next: nested } }) ?? "", /complexity limit/);
 });
+
+test("MCP schema composition enforces allOf, anyOf and exactly-one semantics", () => {
+  const anyOf = { type: "object", properties: { value: { anyOf: [{ type: "string" }, { type: "integer" }] } } };
+  assert.equal(validateToolArguments({ value: "text" }, anyOf), undefined);
+  assert.equal(validateToolArguments({ value: 3 }, anyOf), undefined);
+  assert.match(validateToolArguments({ value: false }, anyOf) ?? "", /does not match any allowed schema/);
+  const oneOf = { type: "object", properties: { value: { oneOf: [{ type: "number" }, { type: "integer" }] } } };
+  assert.match(validateToolArguments({ value: 3 }, oneOf) ?? "", /exactly one schema/);
+  assert.equal(validateToolArguments({ value: 3.5 }, oneOf), undefined);
+  const allOf = { type: "object", properties: { value: { allOf: [{ type: "string" }, { minLength: 3 }] } } };
+  assert.match(validateToolArguments({ value: "x" }, allOf) ?? "", /all schema constraints/);
+  assert.equal(validateToolArguments({ value: "safe" }, allOf), undefined);
+});
