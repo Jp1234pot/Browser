@@ -152,7 +152,7 @@ async function snapshot(page: Page, args: Record<string, unknown>) {
   for (const [frameIndex, frame] of frames.entries()) {
     const frameUrl = frame.url, depth = frameDepth(frame);
     try {
-      const result = await frame.executeJavaScript(`(() => {
+      const result = await frame.executeJavaScript<Record<string, unknown>>(`(() => {
         const state = ${refRuntime};
         const selector = "a[href],button,input,textarea,select,[role],[contenteditable=true],[tabindex]:not([tabindex='-1'])";
         const nodes = Array.from(document.querySelectorAll(selector)).slice(0, ${maxNodes});
@@ -327,24 +327,16 @@ export async function callNativeBrowserTool(name: string, args: Record<string, u
       const key = String(args.key || "");
       const allowed = /^(Enter|Tab|Escape|Backspace|Delete|ArrowUp|ArrowDown|ArrowLeft|ArrowRight|Home|End|PageUp|PageDown|Space|[A-Za-z0-9])$/;
       if (!allowed.test(key)) throw new Error("Unsupported key.");
-      const modifiers = (Array.isArray(args.modifiers) ? args.modifiers : []).map(value => ({ Control: "control", Alt: "alt", Shift: "shift", Meta: "meta" } as Record<string, string>)[String(value)]).filter((value): value is string => Boolean(value));
+      const modifierMap: Record<string, "control" | "alt" | "shift" | "meta"> = { Control: "control", Alt: "alt", Shift: "shift", Meta: "meta" };
+      const modifiers = (Array.isArray(args.modifiers) ? args.modifiers : []).map(value => modifierMap[String(value)]).filter((value): value is "control" | "alt" | "shift" | "meta" => value !== undefined);
       page.webContents.sendInputEvent({ type: "keyDown", keyCode: key === "Space" ? " " : key, modifiers });
       page.webContents.sendInputEvent({ type: "keyUp", keyCode: key === "Space" ? " " : key, modifiers });
       return { pressed: key, modifiers };
     }
     const operation = name === "browser_select" ? `if(!(el instanceof HTMLSelectElement)) throw new Error("Target is not a select control."); const value=${js(String(args.value ?? ""))}; const label=${js(String(args.label ?? ""))}; const option=Array.from(el.options).find(o=>o.value===value || (label && o.text.trim()===label)); if(!option) throw new Error("Select option was not found."); const setter=Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,"value")?.set; setter?.call(el,option.value); el.dispatchEvent(new Event("input",{bubbles:true})); el.dispatchEvent(new Event("change",{bubbles:true})); return {selected:true,value:el.value,label:option.text};` :
       name === "browser_check" ? `if(!(el instanceof HTMLInputElement) || !["checkbox","radio"].includes(el.type)) throw new Error("Target is not a checkbox or radio."); const checked=${js(args.checked === true)}; if(el.checked!==checked) { if(el.type==="radio" && !checked) throw new Error("A radio control cannot be unchecked directly."); el.click(); } return {checked:el.checked};` :
-      name === "browser_hover" ? `const r=el.getBoundingClientRect(); const x=r.left+r.width/2,y=r.top+r.height/2; for(const type of ["pointerover","pointerenter"]) el.dispatchEvent(new PointerEvent(type,{bubbles:true,clientX:x,clientY:y,view:window})); for(const type of ["mouseover","mouseenter","mousemove"]) el.dispatchEvent(new MouseEvent(type,{bubbles:true,clientX:x,clientY:y,view:window})); return {hovered:true};` :
-      `const key=${js(String(args.key || ""))}; const allowed=/^(Enter|Tab|Escape|Backspace|Delete|ArrowUp|ArrowDown|ArrowLeft|ArrowRight|Home|End|PageUp|PageDown|Space|[A-Za-z0-9])$/; if(!allowed.test(key)) throw new Error("Unsupported key."); el.focus(); const modifiers=${js(Array.isArray(args.modifiers)?args.modifiers:[])}; const init={key:key==="Space"?" ":key,bubbles:true,cancelable:true,ctrlKey:modifiers.includes("Control"),altKey:modifiers.includes("Alt"),shiftKey:modifiers.includes("Shift"),metaKey:modifiers.includes("Meta")}; el.dispatchEvent(new KeyboardEvent("keydown",init)); if(key==="Enter" && el instanceof HTMLElement && el.form) el.form.requestSubmit(); else if(key==="Space" && el instanceof HTMLElement) el.click(); el.dispatchEvent(new KeyboardEvent("keyup",init)); return {pressed:key,modifiers};`;
-    if (name === "browser_press_key") {
-      await resolved.frame.executeJavaScript(`(() => { const {el}=${resolveScript(args)}; el.focus(); })()`);
-      const key = String(args.key || "");
-      const modifiers = (Array.isArray(args.modifiers) ? args.modifiers : []).map(value => ({ Control: "control", Alt: "alt", Shift: "shift", Meta: "meta" } as Record<string, string>)[String(value)]).filter((value): value is string => Boolean(value));
-      page.webContents.sendInputEvent({ type: "keyDown", keyCode: key === "Space" ? " " : key, modifiers });
-      page.webContents.sendInputEvent({ type: "keyUp", keyCode: key === "Space" ? " " : key, modifiers });
-      return { pressed: key, modifiers };
-    }
-    return resolved.frame.executeJavaScript(`(() => { const {el,method,stale}=${resolveScript(args)}; ${operation} })()`);
+      `const r=el.getBoundingClientRect(); const x=r.left+r.width/2,y=r.top+r.height/2; for(const type of ["pointerover","pointerenter"]) el.dispatchEvent(new PointerEvent(type,{bubbles:true,clientX:x,clientY:y,view:window})); for(const type of ["mouseover","mouseenter","mousemove"]) el.dispatchEvent(new MouseEvent(type,{bubbles:true,clientX:x,clientY:y,view:window})); return {hovered:true};`;
+    return resolved.frame.executeJavaScript(`(() => { const {el}=${resolveScript(args)}; ${operation} })()`);
   }
   throw new Error("Unknown native browser tool.");
 }
