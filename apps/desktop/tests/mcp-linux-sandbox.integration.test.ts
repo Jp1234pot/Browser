@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { Client } from "@modelcontextprotocol/client";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 import { existsSync } from "node:fs";
@@ -20,7 +21,13 @@ const linuxTools = {
 test("Linux MCP sandbox masks home, blocks direct egress, and routes proxy requests through the broker", {
   skip: process.platform !== "linux" || !existsSync(proxyPath) || !existsSync(bridgePath) || !linuxTools.bwrap || !linuxTools.prlimit || !linuxTools.ip,
   timeout: 25000
-}, async () => {
+}, async context => {
+  const namespaceProbe = spawnSync(linuxTools.bwrap!, ["--unshare-user", "--unshare-pid", "--unshare-net", "--cap-add", "CAP_NET_ADMIN", "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--", "/bin/sh", "-c", "ip link set lo up"], { encoding: "utf8" });
+  if (namespaceProbe.status !== 0 && /Creating new namespace failed: Resource temporarily unavailable/.test(namespaceProbe.stderr)) {
+    context.skip("CI runner kernel does not permit unprivileged user/PID/network namespaces");
+    return;
+  }
+  assert.equal(namespaceProbe.status, 0, namespaceProbe.stderr || namespaceProbe.stdout);
   const socketDir = await mkdtemp(join("/var/tmp", "browser-mcp-sandbox-"));
   const socketPath = join(socketDir, "egress.sock");
   const broker = new McpEgressBroker(socketPath, []);
