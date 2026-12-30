@@ -13,7 +13,7 @@ export default function McpManager() {
   const [busy, setBusy] = useState(false);
   const [activeRequest, setActiveRequest] = useState("");
   const current = servers.find(server => server.id === selected) ?? servers[0];
-  const tools = useMemo(() => current?.primitives.filter(item => item.kind === "tool") ?? [], [current]);
+  const tools = useMemo(() => current?.primitives.filter(item => item.kind === "tool" && item.enabled === true) ?? [], [current]);
   useEffect(() => {
     void window.browser.mcp.list().then(setServers).catch(reason => setError(String(reason)));
     return window.browser.mcp.onChanged(setServers);
@@ -80,8 +80,10 @@ export default function McpManager() {
     </div>
     {current && <div className="space-y-3 rounded-xl border border-slate-700 p-3">
       <div><h3 className="text-sm font-semibold">{current.name} · primitives</h3><p className="text-xs text-slate-400">{current.serverInfo?.name ?? "Server metadata unavailable"} {current.serverInfo?.version ?? ""}</p></div>
+      <p className="text-[11px] leading-4 text-amber-200">External tools are disabled by default. Enable each tool individually before the assistant can see or invoke it.</p>
       {current.primitives.map(item => <details key={item.id} className="rounded-lg bg-slate-800 p-2">
         <summary className="cursor-pointer text-xs"><span className="text-indigo-300">{item.kind}</span> · {item.name}</summary>
+        {item.kind === "tool" && <label className="mt-2 flex items-center gap-2 text-xs"><input type="checkbox" checked={item.enabled === true} disabled={busy || current.status !== "connected"} onChange={event => void run(() => window.browser.mcp.setToolEnabled(current.id, item.name, event.target.checked))} />Allow assistant to use this tool</label>}
         {item.description && <p className="mt-2 text-xs text-slate-400">{item.description}</p>}
         <pre className="mt-2 max-h-48 overflow-auto whitespace-pre-wrap break-all text-[10px] text-slate-300">{JSON.stringify(item.inputSchema ?? { uri: item.uri }, null, 2)}</pre>
       </details>)}
