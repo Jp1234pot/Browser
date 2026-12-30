@@ -4,6 +4,7 @@ import { classifyMcpRisk, findDeniedOrigin, riskRequiresPrompt, withPlaywrightSa
 import { registerMcpApprovalResolveHandler } from "../src/main/mcp-approval-ipc.ts";
 import { stopMcpTransport } from "../src/main/mcp-lifecycle.ts";
 import { buildMcpProcessLaunch } from "../src/main/mcp-process.ts";
+import { isPublicEgressAddress } from "../src/main/mcp-egress.ts";
 
 test("Playwright code execution and mutating tools require approval by default", () => {
   for (const name of ["playwright:evaluate", "playwright:execute", "playwright:run_code"]) {
@@ -156,33 +157,39 @@ test("MCP endpoint guard blocks private and link-local IP literals", () => {
 });
 
 
-test("Linux MCP launch requires bubblewrap and applies a network-disabled sandbox", () => {
+test("Linux MCP launch requires a broker and creates a loopback-only egress namespace", () => {
   assert.throws(() => buildMcpProcessLaunch({
     platform: "linux", command: "node", args: ["server.js"], env: { PATH: "/usr/bin" }, proxyPath: "/app/mcp-stdio-proxy.js"
   }), /requires bubblewrap/);
   const launch = buildMcpProcessLaunch({
     platform: "linux", command: "node", args: ["server.js"], cwd: "/work/mcp", env: { PATH: "/usr/bin", API_TOKEN: "test-secret" },
-    proxyPath: "/app/mcp-stdio-proxy.js", executables: { bwrap: "/usr/bin/bwrap", prlimit: "/usr/bin/prlimit" }
+    proxyPath: "/app/mcp-stdio-proxy.js", egressBridgePath: "/app/mcp-egress-bridge.js", egressSocketPath: "/run/user/1000/mcp.sock",
+    executables: { bwrap: "/usr/bin/bwrap", prlimit: "/usr/bin/prlimit", ip: "/usr/sbin/ip" }
   });
   assert.equal(launch.sandboxed, true);
   assert.equal(launch.command, process.execPath);
   assert.ok(launch.args.includes("--unshare-net"));
-  assert.ok(launch.args.includes("--ro-bind"));
+  assert.ok(launch.args.includes("--cap-add"));
+  assert.ok(launch.args.includes("--bind"));
+  assert.ok(launch.args.includes("/run/user/1000/mcp.sock"));
+  assert.ok(launch.args.includes("mcp-egress-bridge.js"));
   assert.ok(launch.args.includes("--cpu=120"));
-  assert.ok(launch.args.includes("--setenv"));
   assert.ok(launch.args.includes("API_TOKEN"));
   assert.equal(launch.cwd, "/work/mcp");
 });
 
-test("unsupported platforms fail closed unless unsandboxed stdio is explicitly accepted", () => {
+test("Windows MCP launch uses a Job Object wrapper rather than an unsupervised child", () => {
   assert.throws(() => buildMcpProcessLaunch({
-    platform: "win32", command: "node", args: ["server.js"], env: { PATH: "C:\\Windows" }, proxyPath: "C:\\app\\proxy.js"
-  }), /native AppContainer/);
+    platform: "win32", command: "node", args: ["server.js"], env: { SYSTEMROOT: "C:\\Windows" }, proxyPath: "C:\\app\\proxy.js"
+  }), /Job Object helper is unavailable/);
   const launch = buildMcpProcessLaunch({
-    platform: "win32", command: "node", args: ["server.js"], env: { PATH: "C:\\Windows" }, proxyPath: "C:\\app\\proxy.js", allowUnsandboxed: true
+    platform: "win32", command: "node", args: ["server.js"], env: { SYSTEMROOT: "C:\\Windows" }, proxyPath: "C:\\app\\proxy.js",
+    windowsJobScriptPath: "C:\\app\\mcp-windows-job.ps1"
   });
   assert.equal(launch.sandboxed, false);
-  assert.match(launch.isolation, /explicit opt-out/);
+  assert.ok(launch.args.includes("C:\\app\\mcp-windows-job.ps1"));
+  assert.match(launch.isolation, /Windows Job Object/);
+  assert.match(launch.isolation, /network isolation are not provided/);
 });
 
 test("macOS sandbox profile denies network and limits process resources", () => {
@@ -194,4 +201,14 @@ test("macOS sandbox profile denies network and limits process resources", () => 
   assert.ok(launch.args.some(value => value.includes("(deny default)")));
   assert.ok(launch.args.some(value => value.includes("(allow file-read*)")));
   assert.ok(launch.args.includes("ulimit -t 120 -n 64 -f 102400; exec \"$@\"" ));
+});
+
+
+test("MCP egress policy rejects private, loopback, link-local and reserved addresses", () => {
+  for (const address of ["127.0.0.1", "10.1.2.3", "172.16.0.1", "192.168.0.2", "169.254.169.254", "100.64.0.1", "198.18.0.1", "::1", "fc00::1", "fd12::1", "fe80::1", "2001:db8::1"]) {
+    assert.equal(isPublicEgressAddress(address), false, address);
+  }
+  for (const address of ["1.1.1.1", "8.8.8.8", "2606:4700:4700::1111"]) {
+    assert.equal(isPublicEgressAddress(address), true, address);
+  }
 });
