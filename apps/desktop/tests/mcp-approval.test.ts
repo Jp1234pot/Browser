@@ -4,6 +4,7 @@ import { classifyMcpRisk, findDeniedOrigin, riskRequiresPrompt, withPlaywrightSa
 import { registerMcpApprovalResolveHandler } from "../src/main/mcp-approval-ipc.ts";
 import { stopMcpTransport } from "../src/main/mcp-lifecycle.ts";
 import { buildMcpProcessLaunch } from "../src/main/mcp-process.ts";
+import { extractTlsServerName } from "../src/main/mcp-egress.ts";
 import { isPublicEgressAddress } from "../src/main/mcp-egress.ts";
 
 test("Playwright code execution and mutating tools require approval by default", () => {
@@ -215,4 +216,22 @@ test("MCP egress policy rejects private, loopback, link-local and reserved addre
   for (const address of ["1.1.1.1", "8.8.8.8", "2606:4700:4700::1111"]) {
     assert.equal(isPublicEgressAddress(address), true, address);
   }
+});
+
+
+test("TLS SNI parser extracts a hostname and rejects incomplete or invalid handshakes", () => {
+  const makeHello = (host: string) => {
+    const name = Buffer.from(host);
+    const serverName = Buffer.concat([Buffer.from([0, name.length >> 8, name.length & 255]), name]);
+    const names = Buffer.concat([Buffer.from([serverName.length >> 8, serverName.length & 255]), serverName]);
+    const extension = Buffer.concat([Buffer.from([0, 0, names.length >> 8, names.length & 255]), names]);
+    const extensions = Buffer.concat([Buffer.from([extension.length >> 8, extension.length & 255]), extension]);
+    const body = Buffer.concat([Buffer.from([3, 3]), Buffer.alloc(32), Buffer.from([0, 0, 2, 19, 1, 1, 0]), extensions]);
+    const handshake = Buffer.concat([Buffer.from([1, body.length >> 16, body.length >> 8 & 255, body.length & 255]), body]);
+    return Buffer.concat([Buffer.from([22, 3, 1, handshake.length >> 8, handshake.length & 255]), handshake]);
+  };
+  const hello = makeHello("Allowed.Example");
+  assert.equal(extractTlsServerName(hello), "allowed.example");
+  assert.equal(extractTlsServerName(hello.subarray(0, 8)), undefined);
+  assert.equal(extractTlsServerName(Buffer.from("invalid")), null);
 });
