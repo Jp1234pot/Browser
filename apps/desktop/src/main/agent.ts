@@ -8,7 +8,7 @@ import { callMcpTool, getMcpServers, getMcpToolDomain } from "./mcp-host";
 import { browserTools, browserToolDomain, callBrowserTool, getActiveBrowserTabId, getActiveBrowserPageUrl } from "./browser-tools";
 import { createLlmClient, type ModelTool } from "./llm-client";
 import { isMcpToolEnabled } from "./store";
-import { consumeCapability, hashArguments, issueCapability, HashChainTrace, RunCircuitBreaker, quarantineToolData } from "./mcp-security";
+import { consumeCapability, hashArguments, issueCapability, HashChainTrace, RunCircuitBreaker, quarantineToolData, revokeCapabilities } from "./mcp-security";
 
 type ToolBinding = { modelName: string; serverId?: string; name: string; domain: string; targetTabId?: string; annotations?: { readOnlyHint?: boolean; destructiveHint?: boolean }; schema: Record<string, unknown>; description?: string };
 type Session = { messages: any[]; controller?: AbortController };
@@ -318,6 +318,7 @@ async function runSession(sessionId: string, userMessage: string) {
     await appendTrace(sessionId, runId, trace, { type: "run-end", status: "error", errorHash: createHash("sha256").update(safeError(error, apiSecret)).digest("hex") }).catch(() => undefined);
     emit({ type: "error", message: safeError(error, apiSecret) });
   } finally {
+    revokeCapabilities(runId);
     session.controller = undefined;
   }
 }
