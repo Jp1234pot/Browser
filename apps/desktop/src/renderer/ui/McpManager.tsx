@@ -2,6 +2,15 @@ import { FormEvent, useEffect, useMemo, useState } from "react";
 import type { McpServerState, McpTransportKind } from "@browser/shared";
 
 const initial = { name: "", transport: "stdio" as McpTransportKind, command: "", args: "", cwd: "", env: "", url: "", bearerTokenEnv: "", headers: "" };
+function safeMcpPreview(value: unknown, key = "", depth = 0): unknown {
+  if (/(token|secret|password|api[-_]?key|authorization|cookie|credential|session)/i.test(key)) return "[redacted]";
+  if (typeof value === "string") return value.length > 1200 ? value.slice(0, 1200) + "…[truncated]" : value;
+  if (value == null || typeof value === "number" || typeof value === "boolean") return value;
+  if (depth >= 4) return "[nested value omitted]";
+  if (Array.isArray(value)) return value.slice(0, 16).map(item => safeMcpPreview(item, key, depth + 1));
+  if (typeof value === "object") return Object.fromEntries(Object.entries(value as Record<string, unknown>).slice(0, 32).map(([name, item]) => [name, safeMcpPreview(item, name, depth + 1)]));
+  return String(value).slice(0, 1200);
+}
 export default function McpManager() {
   const [servers, setServers] = useState<McpServerState[]>([]);
   const [form, setForm] = useState(initial);
@@ -40,7 +49,7 @@ export default function McpManager() {
     if (!current) return;
     const requestId = crypto.randomUUID();
     setActiveRequest(requestId); setBusy(true); setError(""); setResult("");
-    try { setResult(JSON.stringify(await window.browser.mcp.callTool(current.id, toolName, JSON.parse(args), requestId), null, 2)); }
+    try { setResult(JSON.stringify(safeMcpPreview(await window.browser.mcp.callTool(current.id, toolName, JSON.parse(args), requestId)), null, 2).slice(0, 12000)); }
     catch (reason) { setError(String(reason)); }
     finally { setBusy(false); setActiveRequest(""); }
   }
