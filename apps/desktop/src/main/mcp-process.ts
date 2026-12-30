@@ -39,7 +39,7 @@ export function buildMcpProcessLaunch(input: {
     const prlimit = input.executables?.prlimit;
     const ip = input.executables?.ip;
     const sandboxPath = [env.PATH ?? "/usr/bin:/bin", ip ? dirname(ip) : ""].filter(Boolean).join(":");
-    if (bwrap && prlimit && ip && input.egressSocketPath && input.egressBridgePath) {
+    if (bwrap && prlimit && ip && input.egressSocketPath && input.egressBridgePath && !input.allowUnsandboxed) {
       const sandboxArgs = [
         "--die-with-parent", "--new-session", "--unshare-user", "--unshare-pid", "--unshare-net", "--cap-add", "CAP_NET_ADMIN",
         "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--tmpfs", "/tmp", "--tmpfs", "/run",
@@ -52,7 +52,7 @@ export function buildMcpProcessLaunch(input: {
       ];
       return {
         command: process.execPath,
-        args: [proxyPath, prlimit, "--cpu=120", "--as=8589934592", "--nofile=64", "--fsize=102400", "--nproc=64", "--", bwrap, ...sandboxArgs],
+        args: [proxyPath, prlimit, "--as=17179869184", "--nofile=64", "--fsize=102400", "--nproc=64", "--", bwrap, ...sandboxArgs],
         env: proxyEnv,
         cwd,
         sandboxed: true,
@@ -62,7 +62,7 @@ export function buildMcpProcessLaunch(input: {
     if (!input.allowUnsandboxed) throw new Error("Linux stdio MCP isolation requires bubblewrap, prlimit, iproute2, and an active egress broker. Install the sandbox tools and configure the broker before starting stdio MCP.");
   } else if (platform === "darwin") {
     const sandboxExec = input.executables?.sandboxExec;
-    if (sandboxExec) {
+    if (sandboxExec && !input.allowUnsandboxed) {
       const profile = "(version 1) (deny default) (allow process*) (allow file-read*) (allow file-write* (subpath \"/tmp\") (subpath \"/private/tmp\")) (allow sysctl-read)";
       return {
         command: process.execPath,
@@ -74,7 +74,7 @@ export function buildMcpProcessLaunch(input: {
       };
     }
     if (!input.allowUnsandboxed) throw new Error("macOS stdio MCP isolation requires sandbox-exec. This runtime is unavailable; explicitly set BROWSER_MCP_ALLOW_UNSANDBOXED_STDIO=1 to accept an unsandboxed server.");
-  } else if (platform === "win32" && input.windowsJobScriptPath) {
+  } else if (platform === "win32" && input.windowsJobScriptPath && !input.allowUnsandboxed) {
     const powershell = win32.join(env.SYSTEMROOT ?? "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
     if (!existsSync(powershell)) throw new Error("Windows PowerShell is required for MCP Job Object containment.");
     return {
