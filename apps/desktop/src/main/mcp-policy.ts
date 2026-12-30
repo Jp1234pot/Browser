@@ -62,7 +62,7 @@ export function isSafeNavigationUrl(value: string) {
 
 export function isUnsafeMcpIpLiteral(value: string) {
   let hostname: string;
-  try { hostname = new URL(value).hostname.replace(/^\\[|\\]$/g, "").toLowerCase(); }
+  try { hostname = new URL(value).hostname.replace(/^\[|\]$/g, "").toLowerCase(); }
   catch { return true; }
   if (isIP(hostname) === 4) {
     const [a, b] = hostname.split(".").map(Number);
