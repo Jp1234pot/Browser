@@ -5,7 +5,7 @@ import { BrowserTab, CreateTabOptions, IPC, TabId } from "@browser/shared";
 import { initializeMcpHost, registerMcpIpc, shutdownMcpHost } from "./mcp-host";
 import { registerAgentIpc, shutdownAgent } from "./agent";
 import { setBrowserToolHost } from "./browser-tools";
-import { addBookmark, autocomplete, closeTab as persistClosedTab, getOpenTabs, initializeStore, listBookmarks, listClosedTabs, listHistory, recordVisit, removeBookmark, saveTabs, shutdownStore, takeClosedTab } from "./store";
+import { addBookmark, autocomplete, closeTab as persistClosedTab, getOpenTabs, initializeStore, listBookmarks, listClosedTabs, listHistory, recordVisit, removeBookmark, saveTabs, shutdownStore, takeClosedTab, updateVisitTitle } from "./store";
 
 const CHROME_HEIGHT = 112;
 const SIDEBAR_WIDTH = 360;
@@ -118,6 +118,7 @@ async function createTab(options: CreateTabOptions = {}, restored?: { id: string
   safeWebContents(view);
   view.webContents.on("page-title-updated", (_event, title) => {
     state.title = title;
+    updateVisitTitle(state.url, title);
     publishTabs();
   });
   view.webContents.on("did-start-loading", () => {
@@ -213,9 +214,10 @@ function registerIpc(): void {
     requireTab(id).view.webContents.reload();
   });
   ipcMain.handle(IPC.tabsClosedList, event => { assertTrustedShell(event); return listClosedTabs(); });
-  ipcMain.handle(IPC.tabsReopenClosed, async event => {
+  ipcMain.handle(IPC.tabsReopenClosed, async (event, id?: string) => {
     assertTrustedShell(event);
-    const closed = takeClosedTab();
+    if (id !== undefined && (typeof id !== "string" || id.length > 100)) throw new Error("Invalid closed-tab id");
+    const closed = takeClosedTab(id);
     if (!closed) return null;
     return createTab({ url: closed.url, active: true }, { id: closed.id, title: closed.title });
   });
