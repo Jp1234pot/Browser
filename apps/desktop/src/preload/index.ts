@@ -5,6 +5,7 @@ const agent: AgentAPI = {
   cancel: sessionId => ipcRenderer.invoke(IPC.agentCancel, sessionId),
   approve: (approvalId, decision) => ipcRenderer.invoke(IPC.agentApprove, approvalId, decision),
   answerHuman: (questionId, answer) => ipcRenderer.invoke(IPC.agentAnswerHuman, questionId, answer),
+  replayLast: sessionId => ipcRenderer.invoke(IPC.agentReplayLast, sessionId),
   getConfig: () => ipcRenderer.invoke(IPC.agentGetConfig),
   saveConfig: config => ipcRenderer.invoke(IPC.agentSaveConfig, config),
   onEvent(callback) {
