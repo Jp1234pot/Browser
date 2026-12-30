@@ -6,7 +6,13 @@ function safeMcpPreview(value: unknown, key = "", depth = 0): unknown {
   if (/(token|secret|password|api[-_]?key|authorization|cookie|credential|session)/i.test(key)) return "[redacted]";
   if (key === "dataUrl") return "[image omitted]";
   if (typeof value === "string") {
-    const safe = value.replace(/Bearer\s+\S+/gi, "Bearer [redacted]").replace(/((?:token|secret|password|api[-_]?key|authorization|cookie)\s*[:=]\s*)[^\s,;]+/gi, "$1[redacted]");
+    let safe = value.replace(/Bearer\s+\S+/gi, "Bearer [redacted]").replace(/((?:token|secret|password|api[-_]?key|authorization|cookie)\s*[:=]\s*)[^\s,;]+/gi, "$1[redacted]");
+    if (/(url|uri|href|endpoint)/i.test(key)) try {
+      const url = new URL(safe);
+      url.username = ""; url.password = "";
+      for (const name of [...url.searchParams.keys()]) if (/(token|secret|password|key|auth|session|code)/i.test(name)) url.searchParams.set(name, "[redacted]");
+      safe = url.toString();
+    } catch { /* Not an absolute URL. */ }
     return safe.length > 1200 ? safe.slice(0, 1200) + "…[truncated]" : safe;
   }
   if (value == null || typeof value === "number" || typeof value === "boolean") return value;
