@@ -4,7 +4,7 @@ import { request as httpsRequest } from "node:https";
 import { isIP } from "node:net";
 import { Readable } from "node:stream";
 import { checkServerIdentity } from "node:tls";
-import { isPublicEgressAddress } from "./mcp-egress";
+import { isPublicEgressAddress } from "./mcp-egress.ts";
 
 const MAX_REQUEST_BYTES = 1024 * 1024;
 const REQUEST_TIMEOUT = 30000;
