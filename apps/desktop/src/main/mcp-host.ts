@@ -8,7 +8,7 @@ import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 import { IPC, McpApprovalRequest, McpPrimitive, McpRiskKind, McpServerConfig, McpServerState, McpServerStatus, McpToolSummary } from "@browser/shared";
 import { isMcpToolEnabled, setMcpToolEnabled } from "./store";
 import { getActiveBrowserPageUrl } from "./browser-tools";
-import { classifyMcpRisk, findDeniedOrigin, matchesDomain, riskRequiresPrompt, withPlaywrightSafetyArgs } from "./mcp-policy";
+import { classifyMcpRisk, findDeniedOrigin, matchesDomain, riskRequiresPrompt, withPlaywrightSafetyArgs, isUnsafeMcpIpLiteral } from "./mcp-policy";
 import { stopMcpTransport } from "./mcp-lifecycle";
 import { registerMcpApprovalResolveHandler } from "./mcp-approval-ipc";
 
@@ -230,6 +230,7 @@ function makeTransport(config: McpServerConfig): Transport {
   }
   if (!config.url) throw new Error("HTTP URL is required");
   const url = new URL(config.url);
+  if (isUnsafeMcpIpLiteral(url.toString())) throw new Error("MCP endpoint uses a private or link-local IP literal. Use a trusted local loopback endpoint or an externally isolated service.");
   if (url.username || url.password || url.search || url.hash) throw new Error("MCP URLs must not embed credentials, query parameters or fragments; use environment-backed headers");
   if (url.protocol !== "https:" && !["localhost", "127.0.0.1", "::1"].includes(url.hostname)) throw new Error("Use HTTPS for remote MCP endpoints");
   const headers: Record<string, string> = {};
