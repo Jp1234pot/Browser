@@ -38,7 +38,7 @@ export function buildMcpProcessLaunch(input: {
   env: Record<string, string>;
   proxyPath: string;
   allowUnsandboxed?: boolean;
-  executables?: { bwrap?: string; prlimit?: string; sandboxExec?: string; ip?: string };
+  executables?: { bwrap?: string; prlimit?: string; setpriv?: string; sandboxExec?: string; ip?: string };
   egressSocketPath?: string;
   egressSocketDir?: string;
   egressBridgePath?: string;
@@ -115,7 +115,7 @@ export function buildMcpProcessLaunch(input: {
         "--clearenv", "--setenv", "PATH", sandboxPath,
         ...Object.entries(env).filter(([key]) => key !== "PATH" && key !== "PLAYWRIGHT_BROWSERS_PATH").flatMap(([key, value]) => ["--setenv", key, value]),
         "--setenv", "HOME", "/tmp/mcp-home", "--setenv", "TMPDIR", "/tmp", "--setenv", "PLAYWRIGHT_BROWSERS_PATH", browserCacheTarget, "--setenv", "ELECTRON_RUN_AS_NODE", "1",
-        "--chdir", "/workspace", "--", "/bin/sh", "-c", "ip link set lo up && exec setpriv --bounding-set=-net_admin -- \"$@\"", "mcp-egress", sandboxProcessExec, sandboxBridge, sandboxSocketPath, sandboxCommand, ...args
+        "--chdir", "/workspace", "--", "/bin/sh", "-c", "ip link set lo up && exec setpriv --bounding-set=-net_admin,-setpcap -- \"$@\"", "mcp-egress", sandboxProcessExec, sandboxBridge, sandboxSocketPath, sandboxCommand, ...args
       ];
       return {
         command: process.execPath,
@@ -126,7 +126,7 @@ export function buildMcpProcessLaunch(input: {
         isolation: "bubblewrap: read-only system root with host home/state directories masked and a read-only selected workspace, private PID/user namespaces, network namespace with loopback-only egress bridge, host-side DNS-pinned allowlist proxy, bounded address-space/file descriptors/file size/process count"
       };
     }
-    if (!input.allowUnsandboxed) throw new Error("Linux stdio MCP isolation requires bubblewrap, prlimit, iproute2, and an active egress broker. Install the sandbox tools and configure the broker before starting stdio MCP.");
+    if (!input.allowUnsandboxed) throw new Error("Linux stdio MCP isolation requires bubblewrap, prlimit, setpriv, iproute2, and an active egress broker. Install the sandbox tools and configure the broker before starting stdio MCP.");
   } else if (platform === "darwin") {
     const sandboxExec = input.executables?.sandboxExec;
     if (sandboxExec && !input.allowUnsandboxed) {

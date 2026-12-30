@@ -173,6 +173,7 @@ test("Linux MCP launch requires a broker and creates a loopback-only egress name
   assert.equal(launch.sandboxed, true);
   assert.equal(launch.command, process.execPath);
   assert.ok(launch.args.includes("--unshare-net"));
+  assert.ok(launch.args.includes("setpriv"));
   assert.ok(launch.args.some((value, index) => value === "--tmpfs" && launch.args[index + 1] === "/sys"));
   assert.ok(launch.args.includes("--cap-add"));
   assert.ok(launch.args.includes("/workspace"));
@@ -193,7 +194,7 @@ test("MCP runtime cache mounts cannot expose the entire home directory", () => {
     command: process.execPath, args: ["server.js"], cwd: process.cwd(), env: { ...process.env, PATH: process.env.PATH ?? "/usr/bin:/bin" },
     proxyPath: "/app/mcp-stdio-proxy.js", runtimeDirectories: [home],
     egressBridgePath: "/app/mcp-egress-bridge.js", egressSocketPath: "/var/tmp/bmcp-test/egress.sock", egressSocketDir: "/var/tmp/bmcp-test",
-    executables: { bwrap: "/usr/bin/bwrap", prlimit: "/usr/bin/prlimit", ip: "/usr/sbin/ip" }
+    executables: { bwrap: "/usr/bin/bwrap", prlimit: "/usr/bin/prlimit", setpriv: "/usr/bin/setpriv", ip: "/usr/sbin/ip" }
   };
   assert.throws(() => buildMcpProcessLaunch({ ...shared, platform: "linux" }), /narrow directory/);
   assert.throws(() => buildMcpProcessLaunch({ ...shared, platform: "darwin", executables: { sandboxExec: "/usr/bin/sandbox-exec" } }), /narrow directory/);
@@ -211,7 +212,7 @@ test("MCP launch mounts only the dedicated Playwright browser cache", () => {
       command: process.execPath, args: ["server.js"], cwd: process.cwd(), env: { ...process.env, HOME: home, PATH: process.env.PATH ?? "/usr/bin:/bin" },
       proxyPath: "/app/mcp-stdio-proxy.js", runtimeDirectories: [cache], runtimePaths: [process.execPath],
       egressBridgePath: "/app/mcp-egress-bridge.js", egressSocketPath: "/var/tmp/bmcp-test/egress.sock", egressSocketDir: "/var/tmp/bmcp-test",
-      executables: { bwrap: "/usr/bin/bwrap", prlimit: "/usr/bin/prlimit", ip: "/usr/sbin/ip" }
+      executables: { bwrap: "/usr/bin/bwrap", prlimit: "/usr/bin/prlimit", setpriv: "/usr/bin/setpriv", ip: "/usr/sbin/ip" }
     };
     const linux = buildMcpProcessLaunch({ ...shared, platform: "linux" });
     assert.equal(linux.sandboxed, true);
