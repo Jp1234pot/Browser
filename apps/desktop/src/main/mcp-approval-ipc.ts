@@ -1,13 +1,13 @@
 import { IPC, type McpApprovalDecision } from "@browser/shared";
 
 type PendingApproval = { resolve: (decision: McpApprovalDecision) => void };
-type IpcRegistrar = {
-  handle(channel: string, listener: (event: unknown, approvalId: unknown, decision: unknown) => void): void;
+type IpcRegistrar<TEvent> = {
+  handle(channel: string, listener: (event: TEvent, approvalId: unknown, decision: unknown) => void): void;
 };
 
-export function registerMcpApprovalResolveHandler(
-  ipc: IpcRegistrar,
-  assertTrusted: (event: unknown) => void,
+export function registerMcpApprovalResolveHandler<TEvent>(
+  ipc: IpcRegistrar<TEvent>,
+  assertTrusted: (event: TEvent) => void,
   pending: Map<string, PendingApproval>
 ) {
   ipc.handle(IPC.mcpApprovalResolve, (event, approvalId, decision) => {
