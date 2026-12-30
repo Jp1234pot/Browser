@@ -3,9 +3,9 @@ import type { AgentEvent, AgentToolCall, LlmConfig, LlmProvider, McpApprovalDeci
 import McpManager from "./McpManager";
 
 type TimelineItem = {
-  id: string; kind: "user" | "assistant" | "tool" | "approval" | "notice";
+  id: string; kind: "user" | "assistant" | "tool" | "approval" | "question" | "notice";
   text?: string; call?: AgentToolCall; domain?: string; targetUrl?: string; result?: string;
-  status?: "pending-approval" | "denied" | "running" | "completed" | "error" | string; error?: string; durationMs?: number; approvalId?: string; approvalRequest?: McpApprovalRequest; serverName?: string; pending?: boolean;
+  status?: "pending-approval" | "denied" | "running" | "completed" | "error" | string; questionId?: string; question?: string; error?: string; durationMs?: number; approvalId?: string; approvalRequest?: McpApprovalRequest; serverName?: string; pending?: boolean;
 };
 function safeRendererValue(value: unknown, key = "", depth = 0): unknown {
   if (/(token|secret|password|api[-_]?key|authorization|cookie|credential|session)/i.test(key)) return "[redacted]";
@@ -90,6 +90,22 @@ function ToolCard({ item, onApprove }: { item: TimelineItem; onApprove: (item: T
     {item.error && <p className="mt-2 break-words text-red-300">{item.error}</p>}
   </article>;
 }
+function HumanQuestionCard({ item, onAnswer }: { item: TimelineItem; onAnswer: (item: TimelineItem, answer: string) => Promise<void> }) {
+  const [answer, setAnswer] = useState("");
+  const [busy, setBusy] = useState(false);
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    if (!answer.trim() || busy || !item.pending) return;
+    setBusy(true);
+    try { await onAnswer(item, answer.trim()); setAnswer(""); }
+    finally { setBusy(false); }
+  }
+  return <article className="rounded-xl border border-sky-700/60 bg-sky-950/20 p-3 text-xs">
+    <div className="mb-2 flex items-center justify-between gap-2"><span className="font-semibold text-sky-200">Agent needs your input</span><span className="text-[10px] text-slate-400">{item.pending ? "Waiting for you" : item.status ?? "Answered"}</span></div>
+    <p className="whitespace-pre-wrap break-words text-slate-100">{item.question}</p>
+    {item.pending ? <form onSubmit={submit} className="mt-3 space-y-2"><textarea value={answer} onChange={event => setAnswer(event.target.value)} maxLength={8000} rows={3} placeholder="Type your answer…" className="w-full resize-y rounded-lg border border-slate-700 bg-slate-900 p-2 text-xs outline-none focus:border-sky-500" /><button disabled={!answer.trim() || busy} className="rounded-lg bg-sky-600 px-3 py-2 text-xs disabled:opacity-40">{busy ? "Sending…" : "Send answer"}</button></form> : <p className="mt-2 text-[10px] text-slate-400">{item.error ?? "Your answer was sent. The agent is continuing."}</p>}
+  </article>;
+}
 function Settings({ close }: { close: () => void }) {
   const [provider, setProvider] = useState<LlmProvider>("openai-compatible");
   const [baseUrl, setBaseUrl] = useState("https://api.openai.com/v1");
@@ -150,6 +166,9 @@ export default function Assistant() {
         setItems(current => [...current, { id: event.call.id, kind: "tool", call: safeRendererValue(event.call) as AgentToolCall, domain: event.domain, status: "running" }]);
       } else if (event.type === "approval") {
         setItems(current => [...current, { id: event.approvalId, kind: "approval", call: event.call, domain: event.domain, text: event.reason, approvalId: event.approvalId, pending: true }]);
+      } else if (event.type === "human-question") {
+        setItems(current => [...current, { id: event.callId, kind: "question", questionId: event.questionId, question: event.question, status: "waiting", pending: true }]);
+        setProgress("Waiting for your answer…");
       } else if (event.type === "tool-result") {
         setItems(current => current.map(item => item.id === event.callId ? { ...item, status: event.error ? (String(event.error).includes("MCP_APPROVAL_DENIED") ? "denied" : "error") : "completed", pending: false, result: pretty(event.result), error: event.error ? pretty(event.error) : undefined, durationMs: event.durationMs } : item));
       } else if (event.type === "done") {
@@ -198,6 +217,12 @@ export default function Assistant() {
     try { const nextId = await window.browser.agent.send(text, sessionId || undefined); setSessionId(nextId); }
     catch (error) { setItems(current => [...current, { id: crypto.randomUUID(), kind: "notice", error: String(error) }]); setRunning(false); }
   }
+  async function answerHuman(item: TimelineItem, answer: string) {
+    if (!item.questionId) return;
+    setItems(current => current.map(value => value.id === item.id ? { ...value, pending: false, status: "running" } : value));
+    try { await window.browser.agent.answerHuman(item.questionId, answer); }
+    catch (error) { setItems(current => current.map(value => value.id === item.id ? { ...value, pending: true, status: "error", error: String(error) } : value)); }
+  }
   async function approve(item: TimelineItem, decision: McpApprovalDecision) {
     if (item.approvalRequest) {
       setItems(current => current.map(value => value.id === item.id ? { ...value, pending: false, status: decision === "deny" ? "denied" : "running" } : value));
@@ -233,7 +258,9 @@ export default function Assistant() {
         <p className="text-sm font-medium">What should we work on?</p>
         <p className="mt-2 text-xs leading-5 text-slate-400">I can inspect the active page, navigate, interact with elements, and use connected MCP tools. Actions that can change state require your approval.</p>
       </div>}
-      {items.map(item => item.kind === "tool" || item.kind === "approval"
+      {items.map(item => item.kind === "question"
+        ? <HumanQuestionCard key={item.id} item={item} onAnswer={answerHuman} />
+        : item.kind === "tool" || item.kind === "approval"
         ? <ToolCard key={item.id} item={item} onApprove={approve} />
         : <article key={item.id} className={item.kind === "user" ? "ml-5 rounded-2xl rounded-tr-sm bg-indigo-600/20 p-3 text-sm" : "mr-2 rounded-2xl rounded-tl-sm bg-slate-800/70 p-3 text-sm"}>
             <p className="mb-1 text-[10px] uppercase tracking-wide text-slate-500">{item.kind === "user" ? "You" : item.kind === "assistant" ? "Assistant" : "Notice"}</p>
