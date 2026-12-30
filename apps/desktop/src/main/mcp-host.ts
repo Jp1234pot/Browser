@@ -75,7 +75,8 @@ function riskRequiresPrompt(risk: RiskKind) { return risk !== "read"; }
 function approvalScope(origin: string, risk: RiskKind) { return origin + "|" + risk; }
 function requestMcpApproval(input: { serverId: string; toolName: string; targetUrl?: string; targetOrigin?: string; risk: RiskKind; reason: string; allowSession: boolean }, signal?: AbortSignal): Promise<ApprovalDecision> {
   const approvalId = randomUUID();
-  for (const contents of surfaces()) if (!contents.isDestroyed()) contents.send(IPC.agentEvent, { type: "mcp-approval", approvalId, ...input });
+  const display = { ...input, targetUrl: undefined };
+  for (const contents of surfaces()) if (!contents.isDestroyed()) contents.send(IPC.agentEvent, { type: "mcp-approval", approvalId, ...display });
   return new Promise((resolve, reject) => {
     const finish = (decision: ApprovalDecision) => {
       const pending = pendingApprovals.get(approvalId);
@@ -114,7 +115,7 @@ async function authorizeMcpCall(entry: Entry, name: string, args: Record<string,
   const denied = domainRules("BROWSER_MCP_DOMAIN_DENYLIST");
   const allowed = domainRules("BROWSER_MCP_DOMAIN_ALLOWLIST");
   if (targetOrigin && denied.some(rule => matchesDomain(targetOrigin!, rule))) throw new McpToolCallError("MCP_DOMAIN_BLOCKED", "The target domain is blocked by the MCP domain denylist.");
-  const outsideAllowlist = Boolean(targetOrigin && allowed.length && !allowed.some(rule => matchesDomain(targetOrigin!, rule)));
+  const outsideAllowlist = Boolean(allowed.length && (!targetOrigin || !allowed.some(rule => matchesDomain(targetOrigin!, rule))));
   const mustPrompt = riskRequiresPrompt(risk) || outsideAllowlist;
   if (!mustPrompt) return;
   const sessionEligible = Boolean(targetOrigin && risk === "write" && !outsideAllowlist);
