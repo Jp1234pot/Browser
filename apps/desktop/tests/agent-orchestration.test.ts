@@ -71,7 +71,7 @@ test("resume updates the existing task identity and preserves durable progress",
   const directory = await mkdtemp(join(tmpdir(), "browser-agent-resume-"));
   t.after(() => rm(directory, { recursive: true, force: true }));
   const first = new AgentTaskStore(directory);
-  const task = await first.create("session-before", randomUUID());
+  const task = await first.create("session-before", randomUUID(), "Submit the completed report after review.");
   await first.update(task.taskId, state => {
     state.status = "interrupted";
     state.planSteps.push({ id: "step-kept", tool: "browser_snapshot", argsHash: "hash", status: "completed", attempts: 1, updatedAt: Date.now() });
@@ -86,6 +86,7 @@ test("resume updates the existing task identity and preserves durable progress",
   assert.equal(resumed?.taskId, task.taskId);
   assert.equal(resumed?.runId, nextRunId);
   assert.equal(resumed?.sessionId, "session-after");
+  assert.equal(resumed?.goal, "Submit the completed report after review.");
   assert.equal(resumed?.status, "running");
   assert.deepEqual(resumed?.completedStepIds, ["step-kept"]);
   assert.equal(resumed?.pendingCheckpoints[0].id, "checkpoint-kept");
