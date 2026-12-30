@@ -10,8 +10,15 @@ type TimelineItem = {
 function safeRendererValue(value: unknown, key = "", depth = 0): unknown {
   if (/(token|secret|password|api[-_]?key|authorization|cookie|credential|session)/i.test(key)) return "[redacted]";
   if (typeof value === "string") {
+    let safe = value;
+    if (/(url|uri|href|endpoint)/i.test(key)) try {
+      const url = new URL(value);
+      url.username = ""; url.password = "";
+      for (const name of [...url.searchParams.keys()]) if (/(token|secret|password|key|auth|session|code)/i.test(name)) url.searchParams.set(name, "[redacted]");
+      safe = url.toString();
+    } catch { /* Not an absolute URL. */ }
     const limit = /(snapshot|accessibility|accessible|aria|dom|tree)/i.test(key) ? 1800 : 1200;
-    return value.length > limit ? value.slice(0, limit) + "…[truncated]" : value;
+    return safe.length > limit ? safe.slice(0, limit) + "…[truncated]" : safe;
   }
   if (value == null || typeof value === "number" || typeof value === "boolean") return value;
   if (depth >= 4) return "[nested value omitted]";
