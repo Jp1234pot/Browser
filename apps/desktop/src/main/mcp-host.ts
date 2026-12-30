@@ -135,7 +135,7 @@ function requestMcpApproval(input: { serverId: string; toolName: string; targetU
     if (signal?.aborted) abort();
   });
 }
-async function authorizeMcpCall(entry: Entry, name: string, args: Record<string, unknown>, primitive: McpPrimitive, signal?: AbortSignal, contextUrl?: string, callId?: string) {
+async function authorizeMcpCall(entry: Entry, name: string, args: Record<string, unknown>, primitive: McpPrimitive, signal?: AbortSignal, contextUrl?: string, callId?: string, authorization?: { runId: string; token: string }) {
   const fallback = contextUrl ?? getActiveBrowserPageUrl() ?? (entry.config.transport === "http" ? entry.config.url : undefined);
   const targetUrls = extractTargets(args, fallback);
   const targetUrl = targetUrls[0];
@@ -157,16 +157,15 @@ async function authorizeMcpCall(entry: Entry, name: string, args: Record<string,
     if (decision === "deny") throw new McpToolCallError("MCP_APPROVAL_DENIED", "The user denied this MCP tool call.");
   }
   if (signal?.aborted) throw new McpToolCallError("MCP_CALL_CANCELLED", "The MCP tool call was cancelled.");
-  const origin = targetOrigin && targetOrigin !== "Multiple target origins" ? targetOrigin : fallback ? new URL(fallback).origin : "mcp:local:" + entry.config.id;
   const binding = {
-    runId: callId ?? randomUUID(),
-    origin,
+    runId: authorization?.runId ?? callId ?? randomUUID(),
+    origin: getMcpToolDomain(entry.config.id),
     toolNamespace: entry.config.id + ":" + name,
     argsHash: hashArguments(args),
     expiresAt: Date.now() + 30000
   };
-  const token = issueCapability(binding);
-  if (!consumeCapability(token, binding)) throw new McpToolCallError("MCP_CAPABILITY_INVALID", "The MCP call capability could not be validated.");
+  const token = authorization?.token ?? issueCapability(binding);
+  if (!consumeCapability(token, binding)) throw new McpToolCallError("MCP_CAPABILITY_INVALID", "Tool authorization is invalid, expired, or already consumed.");
 }
 
 const snapshot = () => [...entries.values()].map(entry => { const value = structuredClone(entry.state); value.primitives = value.primitives.map(item => item.kind === "tool" ? { ...item, enabled: isMcpToolEnabled(value.id, item.name) } : item); return value; });
@@ -405,7 +404,7 @@ async function connect(entry: Entry, retrying = false) {
     schedule(entry);
   }
 }
-export async function callMcpTool(serverId: string, name: string, args: Record<string, unknown>, signal?: AbortSignal, contextUrl?: string, callId?: string) {
+export async function callMcpTool(serverId: string, name: string, args: Record<string, unknown>, signal?: AbortSignal, contextUrl?: string, callId?: string, authorization?: { runId: string; token: string }) {
   const entry = requireEntry(serverId);
   if (!args || typeof args !== "object" || Array.isArray(args) || JSON.stringify(args).length > 64000) throw new McpToolCallError("MCP_INVALID_ARGUMENTS", "MCP tool arguments are invalid or exceed the 64 KB limit.");
   if (entry.state.status !== "connected" || !entry.client) throw new McpToolCallError("MCP_UNAVAILABLE", "MCP server is not connected.");
@@ -417,7 +416,7 @@ export async function callMcpTool(serverId: string, name: string, args: Record<s
   if (!isMcpToolEnabled(serverId, name)) throw new McpToolCallError("MCP_CONSENT_REVOKED", "This MCP tool is not enabled. Opt in through MCP Manager first.");
   if (signal?.aborted) throw new McpToolCallError("MCP_CALL_CANCELLED", "The MCP tool call was cancelled.");
   try {
-    await authorizeMcpCall(entry, name, args, primitive, signal, contextUrl, callId);
+    await authorizeMcpCall(entry, name, args, primitive, signal, contextUrl, callId, authorization);
     if (signal?.aborted) throw new McpToolCallError("MCP_CALL_CANCELLED", "The MCP tool call was cancelled.");
     if (entry.state.status !== "connected" || entry.client !== client) throw new McpToolCallError("MCP_SERVER_CHANGED", "The MCP server changed while approval was pending. Request the action again.");
     if (!isMcpToolEnabled(serverId, name)) throw new McpToolCallError("MCP_CONSENT_REVOKED", "MCP tool consent changed before dispatch.");

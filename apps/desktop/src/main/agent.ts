@@ -186,11 +186,13 @@ async function executeBinding(binding: ToolBinding, args: Record<string, unknown
       if (getMcpToolDomain(binding.serverId) !== binding.domain) throw new Error("MCP target changed after approval. Request the action again.");
       if (requiresApproval({ ...binding, annotations: tool.annotations }) && !approved) throw new Error("MCP tool permissions changed and require fresh approval.");
     }
-    if (!consumeCapability(capability, { runId, origin: binding.domain, toolNamespace: (binding.serverId ?? "browser") + ":" + binding.name, argsHash: hashArguments(args) })) throw new Error("Tool call capability is invalid, expired, or already consumed.");
-    if (!binding.serverId && binding.name === "ask_human") return await humanQuestions.ask(runId, callId, String(args.question ?? ""), controller.signal, notice => emit({ type: "human-question", ...notice }));
-    const call = binding.serverId
-      ? callMcpTool(binding.serverId, binding.name, args, controller.signal, getActiveBrowserPageUrl(binding.targetTabId), callId)
-      : callBrowserTool(binding.name, args, controller.signal, binding.targetTabId, binding.domain);
+    if (binding.serverId) {
+      const call = callMcpTool(binding.serverId, binding.name, args, controller.signal, getActiveBrowserPageUrl(binding.targetTabId), callId, { runId, token: capability });
+      return await Promise.race([call, stopped]);
+    }
+    if (!consumeCapability(capability, { runId, origin: binding.domain, toolNamespace: "browser:" + binding.name, argsHash: hashArguments(args) })) throw new Error("Tool call capability is invalid, expired, or already consumed.");
+    if (binding.name === "ask_human") return await humanQuestions.ask(runId, callId, String(args.question ?? ""), controller.signal, notice => emit({ type: "human-question", ...notice }));
+    const call = callBrowserTool(binding.name, args, controller.signal, binding.targetTabId, binding.domain);
     return await Promise.race([call, stopped]);
   } finally {
     clearTimeout(timer);
