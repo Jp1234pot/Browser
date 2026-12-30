@@ -30,7 +30,9 @@ const pretty = (value: unknown) => {
     const safe = JSON.stringify(safeRendererValue(parsed), null, 2);
     return safe.length > 12000 ? safe.slice(0, 12000) + "\n…[output truncated]" : safe;
   } catch {
-    const raw = typeof value === "string" ? value : String(value);
+    const raw = (typeof value === "string" ? value : String(value))
+      .replace(/Bearer\\s+\\S+/gi, "Bearer [redacted]")
+      .replace(/((?:token|secret|password|api[-_]?key|authorization|cookie)\\s*[:=]\\s*)[^\\s,;]+/gi, "$1[redacted]");
     return raw.slice(0, 6000) + (raw.length > 6000 ? "\n…[output truncated]" : "");
   }
 };
@@ -211,7 +213,7 @@ export default function Assistant() {
   }
   return <aside className="flex h-full min-h-0 flex-col bg-slate-900 p-3 text-slate-100">
     <header className="mb-3 flex items-center justify-between gap-2">
-      <div><h1 className="text-sm font-semibold tracking-wide">BROWSER ASSISTANT</h1><p className="text-[10px] text-slate-500">Agent · MCP tools are opt-in</p></div>
+      <div><h1 className="text-sm font-semibold tracking-wide">BROWSER ASSISTANT</h1><p className="text-[10px] text-slate-500">Agent · {serverStatuses.filter(server => server.status === "connected").length} MCP connected · {toolCatalog.length} tools</p></div>
       <div className="flex gap-1"><button onClick={() => setSettings(value => !value)} className="rounded-lg px-2 py-1.5 text-xs hover:bg-slate-800">Settings</button><button onClick={newChat} className="rounded-lg px-2 py-1.5 text-xs hover:bg-slate-800">New chat</button></div>
     </header>
     {settings && <div className="mb-3"><Settings close={() => setSettings(false)} /></div>}
