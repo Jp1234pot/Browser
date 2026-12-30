@@ -31,8 +31,8 @@ const pretty = (value: unknown) => {
     return safe.length > 12000 ? safe.slice(0, 12000) + "\n…[output truncated]" : safe;
   } catch {
     const raw = (typeof value === "string" ? value : String(value))
-      .replace(/Bearer\\s+\\S+/gi, "Bearer [redacted]")
-      .replace(/((?:token|secret|password|api[-_]?key|authorization|cookie)\\s*[:=]\\s*)[^\\s,;]+/gi, "$1[redacted]");
+      .replace(/Bearer\s+\S+/gi, "Bearer [redacted]")
+      .replace(/((?:token|secret|password|api[-_]?key|authorization|cookie)\s*[:=]\s*)[^\s,;]+/gi, "$1[redacted]");
     return raw.slice(0, 6000) + (raw.length > 6000 ? "\n…[output truncated]" : "");
   }
 };
