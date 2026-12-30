@@ -21,6 +21,7 @@ export type AgentRunLease = {
   readonly sessionId: string;
   readonly runId: string;
   readonly signal: AbortSignal;
+  readonly controller: AbortController;
   readonly startedAt: number;
   readonly deadlineAt: number;
   check(): void;
@@ -75,6 +76,7 @@ export class AgentRunSupervisor {
       sessionId,
       runId,
       signal: controller.signal,
+      controller,
       startedAt,
       deadlineAt,
       check,
