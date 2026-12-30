@@ -56,8 +56,8 @@ export function irreversibleCheckpoint(tool: string, args: Record<string, unknow
   const text = ([tool, ...Object.entries(args).filter(([key]) => /selector|target|ref|text|label|name|url|action|operation|filename|file/i.test(key)).map(([, value]) => typeof value === "string" ? value : JSON.stringify(value) ?? "")].join(" ") + " " + targetDescription).toLowerCase();
   if (/checkout|payment|pay now|\bpay\b|purchase|place order|confirm order|submit order/.test(text)) return "checkout-payment";
   if (/upload|attach file|choose file|file input|type=file|file.*input/.test(text)) return "file-upload";
-  if (/delete|remove|erase|trash/.test(text) || (tool === "browser_press_key" && /delete/i.test(String(args.key ?? ""))) return "delete";
-  if (/submit|send form|send message|post reply|publish/.test(text) || (tool === "browser_press_key" && /^enter$/i.test(String(args.key ?? ""))) return "form-submit";
+  if (/delete|remove|erase|trash/.test(text) || (tool === "browser_press_key" && /delete/i.test(String(args.key ?? "")))) return "delete";
+  if (/submit|send form|send message|post reply|publish/.test(text) || (tool === "browser_press_key" && /^enter$/i.test(String(args.key ?? "")))) return "form-submit";
   return null;
 }
 export function isSafeToRetry(input: { failure: AgentFailureClass; readOnly: boolean; attempt: number; maxAttempts?: number }) {
