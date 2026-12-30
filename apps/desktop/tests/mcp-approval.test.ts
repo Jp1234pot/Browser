@@ -110,6 +110,7 @@ test("MCP argument validation rejects schema mismatches before authorization", (
   assert.match(validateToolArguments({ count: 2 }, schema) ?? "", /Missing required/);
   assert.match(validateToolArguments({ url: 4 }, schema) ?? "", /wrong type/);
   assert.match(validateToolArguments({ url: "https://a.test", extra: true }, schema) ?? "", /Unknown argument/);
+  assert.match(validateToolArguments(JSON.parse('{"url":"https://a.test","toString":"inherited-key"}'), schema) ?? "", /Unknown argument/);
   assert.match(validateToolArguments({ url: "https://a.test", count: 0 }, schema) ?? "", /minimum/);
   assert.match(validateToolArguments({}, undefined) ?? "", /no valid object input schema/);
 });
