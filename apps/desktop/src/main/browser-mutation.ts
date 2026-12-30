@@ -10,8 +10,10 @@ export type MutationSnapshot = {
   domTruncated: boolean;
 };
 
-export type MutationEvidence = import("@browser/shared").AgentMutationEvidence;
-/* export type MutationEvidence = {
+import type { AgentMutationEvidence } from "@browser/shared";
+
+export type MutationEvidence = AgentMutationEvidence;
+/*
   tool: string;
   beforeUrl: string;
   afterUrl: string;
@@ -24,7 +26,6 @@ export type MutationEvidence = import("@browser/shared").AgentMutationEvidence;
   storageChanges: Array<{ area: "localStorage" | "sessionStorage"; key: string; change: "added" | "removed" | "changed" }>;
   cookieChanges: Array<{ cookie: string; change: "added" | "removed" | "changed" }>;
   formChanges: Array<{ field: string; change: "added" | "removed" | "changed"; sensitive: boolean }>;
-};
 */
 
 function diffMap(before: Record<string, string>, after: Record<string, string>, area: "localStorage" | "sessionStorage") {
