@@ -3,7 +3,7 @@ import { spawn, type ChildProcess } from "node:child_process";
 const command = process.argv[2];
 const args = process.argv.slice(3);
 if (!command) {
-  process.stderr.write("MCP process proxy requires a command.\\n");
+  process.stderr.write("MCP process proxy requires a command.\n");
   process.exit(64);
 }
 
@@ -43,7 +43,7 @@ try {
     windowsHide: true
   });
 } catch (error) {
-  process.stderr.write(String(error) + "\\n");
+  process.stderr.write(String(error) + "\n");
   process.exit(127);
 }
 
@@ -52,7 +52,7 @@ child.stderr?.pipe(process.stderr);
 process.stdin.pipe(child.stdin!);
 
 child.once("error", error => {
-  process.stderr.write(String(error) + "\\n");
+  process.stderr.write(String(error) + "\n");
   process.exitCode = 127;
   process.stdin.destroy();
 });
