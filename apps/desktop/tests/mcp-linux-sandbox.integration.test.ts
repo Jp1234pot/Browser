@@ -43,24 +43,14 @@ test("Linux MCP sandbox masks home, blocks direct egress, and routes proxy reque
     egressSocketDir: socketDir,
     executables: linuxTools
   });
-  const child = spawn(launch.command, launch.args, { cwd: launch.cwd, env: launch.env, stdio: ["pipe", "pipe", "pipe"], detached: true });
-  let stdout = "";
-  let stderr = "";
-  child.stdout?.on("data", chunk => { stdout += chunk.toString(); });
-  child.stderr?.on("data", chunk => { stderr += chunk.toString(); });
+  const transport = new StdioClientTransport({ command: launch.command, args: launch.args, cwd: launch.cwd, env: launch.env });
+  const client = new Client({ name: "linux-sandbox-test", version: "1.0.0" });
   try {
-    const result = await new Promise<{ code: number | null; signal: NodeJS.Signals | null }>((resolve, reject) => {
-      const timer = setTimeout(() => {
-        try { child.kill("SIGTERM"); } catch {}
-        reject(new Error("Linux sandbox launch timed out. " + stderr));
-      }, 18000);
-      child.once("error", error => { clearTimeout(timer); reject(error); });
-      child.once("close", (code, signal) => { clearTimeout(timer); resolve({ code, signal }); });
-    });
-    assert.equal(result.code, 0, "sandbox exited unsuccessfully: " + stderr);
-    const line = stdout.split("\n").find(value => value.startsWith("{"));
-    assert.ok(line, "sandbox did not return its verification payload: " + stdout + stderr);
-    const payload = JSON.parse(line);
+    await client.connect(transport);
+    const listed = await client.listTools();
+    assert.equal(listed.tools.some(tool => tool.name === "sandbox_probe"), true);
+    const result = await client.callTool({ name: "sandbox_probe", arguments: {} });
+    const payload = JSON.parse(result.content?.[0]?.text ?? "{}");
     assert.equal(payload.cwd, "/workspace");
     assert.equal(payload.home, "/tmp/mcp-home");
     assert.equal(payload.hostHomeVisible, false);
