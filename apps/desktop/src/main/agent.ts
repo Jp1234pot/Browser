@@ -494,7 +494,7 @@ export function registerAgentIpc(assertTrusted: (event: Electron.IpcMainInvokeEv
   });
   ipcMain.handle("agent:cancel", (event, sessionId: string) => {
     assertTrusted(event);
-    sessions.get(sessionId)?.controller?.abort("Cancelled by user");
+    runSupervisor.cancel(sessionId, "Cancelled by user");
   });
   ipcMain.handle("agent:answer-human", (event, questionId: string, answer: string) => {
     assertTrusted(event);
@@ -514,6 +514,7 @@ export function registerAgentIpc(assertTrusted: (event: Electron.IpcMainInvokeEv
 }
 
 export function shutdownAgent() {
+  runSupervisor.cancelAll("Browser is shutting down");
   for (const session of sessions.values()) session.controller?.abort("Browser is shutting down");
   for (const approval of approvals.values()) approval.resolve("deny");
   approvals.clear();
