@@ -48,6 +48,7 @@ function redactMutationUrl(value: string) {
     const url = new URL(value);
     url.username = "";
     url.password = "";
+    url.hash = "";
     for (const name of [...url.searchParams.keys()]) if (/(token|secret|password|key|auth|session|code|credential)/i.test(name)) url.searchParams.set(name, "[redacted]");
     return url.toString().slice(0, 2048);
   } catch { return value.slice(0, 2048); }
