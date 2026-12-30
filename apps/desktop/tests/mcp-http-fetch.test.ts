@@ -91,7 +91,7 @@ test("pinned MCP fetch rejects oversized request bodies before dispatch", async 
   const server = await startServer((_request, response) => response.end("unexpected"));
   try {
     const fetcher = createPinnedMcpFetch(server.url);
-    await assert.rejects(fetcher(server.url, { method: "POST", body: Buffer.alloc(1024 * 1024 + 1) }), /request exceeds the 1 MB limit/);
+    await assert.rejects(fetcher(server.url, { method: "POST", body: new Uint8Array(1024 * 1024 + 1) }), /request exceeds the 1 MB limit/);
   } finally {
     await server.close();
   }
