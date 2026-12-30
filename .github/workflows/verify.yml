@@ -29,3 +29,15 @@ jobs:
       - run: npm run build
       - name: Verify electron-builder packaging
         run: npm run package
+
+  windows-job-object:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: Verify native Job Object process containment
+        run: node --experimental-strip-types --test apps/desktop/tests/mcp-windows-job.integration.test.ts
