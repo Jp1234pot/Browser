@@ -4,6 +4,9 @@ import { classifyMcpRisk, findDeniedOrigin, riskRequiresPrompt, withPlaywrightSa
 import { registerMcpApprovalResolveHandler } from "../src/main/mcp-approval-ipc.ts";
 import { stopMcpTransport } from "../src/main/mcp-lifecycle.ts";
 import { buildMcpProcessLaunch } from "../src/main/mcp-process.ts";
+import { mkdtempSync, mkdirSync, rmSync } from "node:fs";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
 import { extractTlsServerName } from "../src/main/mcp-egress.ts";
 import { isPublicEgressAddress } from "../src/main/mcp-egress.ts";
 
@@ -196,6 +199,28 @@ test("MCP runtime cache mounts cannot expose the entire home directory", () => {
   const rootHome = { ...shared, env: { ...shared.env, HOME: "/" }, runtimeDirectories: ["/etc"] };
   assert.throws(() => buildMcpProcessLaunch({ ...rootHome, platform: "linux" }), /narrow directory/);
   assert.throws(() => buildMcpProcessLaunch({ ...rootHome, platform: "darwin", executables: { sandboxExec: "/usr/bin/sandbox-exec" } }), /narrow directory/);
+});
+
+test("MCP launch mounts only the dedicated Playwright browser cache", () => {
+  const home = mkdtempSync(join(tmpdir(), "browser-mcp-cache-"));
+  const cache = join(home, ".cache", "ms-playwright");
+  mkdirSync(cache, { recursive: true });
+  try {
+    const shared = {
+      command: process.execPath, args: ["server.js"], cwd: process.cwd(), env: { ...process.env, HOME: home, PATH: process.env.PATH ?? "/usr/bin:/bin" },
+      proxyPath: "/app/mcp-stdio-proxy.js", runtimeDirectories: [cache], runtimePaths: [process.execPath],
+      egressBridgePath: "/app/mcp-egress-bridge.js", egressSocketPath: "/var/tmp/bmcp-test/egress.sock", egressSocketDir: "/var/tmp/bmcp-test",
+      executables: { bwrap: "/usr/bin/bwrap", prlimit: "/usr/bin/prlimit", ip: "/usr/sbin/ip" }
+    };
+    const linux = buildMcpProcessLaunch({ ...shared, platform: "linux" });
+    assert.equal(linux.sandboxed, true);
+    assert.ok(linux.args.includes(cache));
+    const mac = buildMcpProcessLaunch({ ...shared, platform: "darwin", executables: { sandboxExec: "/usr/bin/sandbox-exec" } });
+    const profile = mac.args.find(value => value.includes("(deny default)")) ?? "";
+    assert.ok(profile.includes(cache));
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
 });
 
 test("Windows MCP launch uses a Job Object wrapper rather than an unsupervised child", () => {
