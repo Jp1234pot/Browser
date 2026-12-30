@@ -66,7 +66,7 @@ test("Linux MCP sandbox masks home, blocks direct egress, and routes proxy reque
     assert.equal(payload.direct, "blocked");
     assert.match(payload.proxy, /^HTTP\/1\.1 403/);
   } finally {
-    try { process.kill(-child.pid!, "SIGKILL"); } catch {}
+    try { child.kill("SIGTERM"); } catch {}
     await broker.close();
     await rm(socketDir, { recursive: true, force: true });
   }
