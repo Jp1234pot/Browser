@@ -5,6 +5,7 @@ import { BrowserTab, CreateTabOptions, IPC, TabId } from "@browser/shared";
 import { initializeMcpHost, registerMcpIpc, shutdownMcpHost } from "./mcp-host";
 import { registerAgentIpc, shutdownAgent } from "./agent";
 import { setBrowserToolHost } from "./browser-tools";
+import { isSafeNavigationUrl } from "./mcp-policy";
 import { addBookmark, autocomplete, closeTab as persistClosedTab, getOpenTabs, initializeStore, listBookmarks, listClosedTabs, listHistory, recordVisit, removeBookmark, saveTabs, shutdownStore, takeClosedTab, updateVisitTitle } from "./store";
 
 const CHROME_HEIGHT = 112;
@@ -82,14 +83,14 @@ function publishTabs(): void {
 
 function safeWebContents(view: WebContentsView): void {
   view.webContents.setWindowOpenHandler(({ url }) => {
-    void createTab({ url, active: true });
+    if (isSafeNavigationUrl(url)) void createTab({ url, active: true });
     return { action: "deny" };
   });
   view.webContents.on("will-navigate", (event, url) => {
-    if (!/^https?:\/\//i.test(url)) event.preventDefault();
+    if (!isSafeNavigationUrl(url)) event.preventDefault();
   });
   view.webContents.on("will-redirect", (event, url) => {
-    if (!/^https?:\/\//i.test(url)) event.preventDefault();
+    if (!isSafeNavigationUrl(url)) event.preventDefault();
   });
 }
 
@@ -261,9 +262,11 @@ function registerIpc(): void {
 async function createWindow(): Promise<void> {
   window = new BaseWindow({ width: 1440, height: 920, minWidth: 900, minHeight: 620, title: "Browser" });
   const preload = join(__dirname, "../preload/index.js");
-  const shellPreferences = { preload, contextIsolation: true, nodeIntegration: false, sandbox: true };
+  const shellPreferences = { preload, contextIsolation: true, nodeIntegration: false, sandbox: true, webSecurity: true, allowRunningInsecureContent: false };
   chrome = new WebContentsView({ webPreferences: shellPreferences });
   sidebar = new WebContentsView({ webPreferences: shellPreferences });
+  safeWebContents(chrome);
+  safeWebContents(sidebar);
   trustedShellIds.add(chrome.webContents.id);
   trustedShellIds.add(sidebar.webContents.id);
   window.contentView.addChildView(chrome);
