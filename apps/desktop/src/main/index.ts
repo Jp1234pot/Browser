@@ -150,6 +150,7 @@ async function createTab(options: CreateTabOptions = {}, restored?: { id: string
     }
   });
   if (options.active !== false || !activeTabId) activeTabId = id;
+  if (!restoringTabs) saveTabs([...tabs.values()].map(item => item.state), activeTabId);
   raiseApplicationSurfaces();
   if (options.url) await view.webContents.loadURL(state.url);
   publishTabs();
