@@ -1,0 +1,41 @@
+{
+  "name": "browser",
+  "private": true,
+  "version": "0.1.0",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev": "npm run build --workspace @browser/shared && npm run dev --workspace @browser/desktop",
+    "build": "npm run build --workspace @browser/shared && npm run build --workspace @browser/desktop",
+    "typecheck": "npm run typecheck --workspace @browser/shared && npm run typecheck --workspace @browser/desktop",
+    "package": "npm run build && electron-builder --config electron-builder.yml --publish never",
+    "test": "npm run build --workspace @browser/shared && node --experimental-strip-types --test apps/desktop/tests/*.test.ts"
+  },
+  "devDependencies": {
+    "typescript": "^5.8.3",
+    "electron": "^45.0.0",
+    "electron-builder": "^26.0.0",
+    "@types/sql.js": "^1.4.9"
+  },
+  "main": "apps/desktop/dist-electron/main/index.js",
+  "dependencies": {
+    "@browser/shared": "*",
+    "@modelcontextprotocol/client": "^2.6.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "sql.js": "^1.13.0"
+  },
+  "overrides": {
+    "@electron/rebuild": {
+      "node-gyp": "^13.2.0"
+    },
+    "minimatch": "^11.0.28",
+    "semver": "^7.8.6",
+    "app-builder-lib": {
+      "tar": "^8.1.6"
+    }
+  },
+  "desktopName": "browser"
+}

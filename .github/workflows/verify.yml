@@ -1,0 +1,48 @@
+name: Verify
+on:
+  push:
+    branches: ["feature/agentic-sidebar"]
+  pull_request:
+    branches: ["main"]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: Install Linux sandbox runtime
+        run: sudo apt-get update && sudo apt-get install -y bubblewrap iproute2 util-linux
+      - run: npm install
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
+      - name: Report dependency advisories
+        run: |
+          npm audit --json > audit.json || true
+          node -e 'const a=require("./audit.json"); for (const [name, item] of Object.entries(a.vulnerabilities || {})) console.log(JSON.stringify({name, severity:item.severity, range:item.range, via:item.via, fixAvailable:item.fixAvailable}));'
+          npm audit --audit-level=moderate
+      - run: npm test
+      - run: npm run typecheck
+      - run: npm run build
+      - name: Verify Linux MCP sandbox
+        if: runner.os == 'Linux'
+        run: node --experimental-strip-types --test apps/desktop/tests/mcp-linux-sandbox.integration.test.ts
+      - name: Verify electron-builder packaging
+        run: npm run package
+
+  windows-job-object:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: Verify native Job Object process containment
+        run: node --experimental-strip-types --test apps/desktop/tests/mcp-windows-job.integration.test.ts

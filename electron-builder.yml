@@ -1,0 +1,31 @@
+appId: dev.browser.desktop
+productName: Browser
+directories:
+  output: release
+files:
+  - package.json
+  - apps/desktop/package.json
+  - apps/desktop/dist-electron/**/*
+  - apps/desktop/dist/renderer/**/*
+  - packages/shared/package.json
+  - packages/shared/dist/**/*
+  - "!**/*.map"
+asar: true
+asarUnpack:
+  - node_modules/sql.js/dist/sql-wasm.wasm
+  - apps/desktop/dist-electron/main/mcp-stdio-proxy.js
+  - apps/desktop/dist-electron/main/mcp-egress-bridge.js
+extraResources:
+  - from: apps/desktop/src/main/mcp-windows-job.ps1
+    to: mcp-windows-job.ps1
+npmRebuild: false
+linux:
+  category: Utility
+  target:
+    - AppImage
+win:
+  target:
+    - nsis
+mac:
+  target:
+    - dmg

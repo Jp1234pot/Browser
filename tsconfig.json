@@ -1,0 +1,8 @@
+{
+  "files": [],
+  "references": [
+    { "path": "./packages/shared" },
+    { "path": "./apps/desktop/tsconfig.renderer.json" },
+    { "path": "./apps/desktop/tsconfig.electron.json" }
+  ]
+}
