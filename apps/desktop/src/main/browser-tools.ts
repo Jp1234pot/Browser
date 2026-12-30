@@ -24,6 +24,7 @@ export function getBrowserTool(name: string) {
   return browserTools.find(tool => tool.name === name);
 }
 export function getActiveBrowserTabId() { return getActivePage()?.state.id; }
+export function getActiveBrowserPageUrl(tabId?: string) { return getActivePage(tabId)?.state.url; }
 export function browserToolDomain(tabId?: string) {
   const page = getActivePage(tabId);
   try { return page ? new URL(page.state.url).origin : "browser: no active tab"; }
