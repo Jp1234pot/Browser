@@ -4,7 +4,7 @@ import McpManager from "./McpManager";
 
 type TimelineItem = {
   id: string; kind: "user" | "assistant" | "tool" | "approval" | "notice";
-  text?: string; call?: AgentToolCall; domain?: string; result?: string;
+  text?: string; call?: AgentToolCall; domain?: string; targetUrl?: string; result?: string;
   status?: string; error?: string; durationMs?: number; approvalId?: string; mcpApprovalId?: string; mcpToolName?: string; allowSession?: boolean; pending?: boolean;
 };
 const pretty = (value: unknown) => {
@@ -21,6 +21,7 @@ function ToolCard({ item, onApprove }: { item: TimelineItem; onApprove: (item: T
       <span className={item.error ? "text-red-300" : "text-slate-400"}>{item.status || (item.pending ? "Waiting" : item.durationMs != null ? item.durationMs + " ms" : "Tool call")}</span>
     </div>
     {item.domain && <p className="mt-1 break-all text-[10px] text-slate-500">{item.domain}</p>}
+    {item.targetUrl && <p className="mt-1 break-all text-[10px] text-slate-400">{item.targetUrl}</p>}
     {item.call && <details className="mt-2">
       <summary className="cursor-pointer text-slate-400">Arguments</summary>
       <pre className="mt-1 max-h-40 overflow-auto whitespace-pre-wrap break-all rounded-lg bg-black/30 p-2 text-[10px]">{pretty(item.call.arguments)}</pre>
@@ -101,7 +102,7 @@ export default function Assistant() {
       } else if (event.type === "approval") {
         setItems(current => [...current, { id: event.approvalId, kind: "approval", call: event.call, domain: event.domain, text: event.reason, approvalId: event.approvalId, pending: true }]);
       } else if (event.type === "mcp-approval") {
-        setItems(current => [...current, { id: event.approvalId, kind: "approval", mcpApprovalId: event.approvalId, mcpToolName: event.toolName, domain: event.targetOrigin ?? "MCP server", text: event.reason, allowSession: event.allowSession, pending: true }]);
+        setItems(current => [...current, { id: event.approvalId, kind: "approval", mcpApprovalId: event.approvalId, mcpToolName: event.toolName, domain: event.targetOrigin ?? "MCP server", targetUrl: event.targetUrl, text: event.reason, allowSession: event.allowSession, pending: true }]);
       } else if (event.type === "tool-result") {
         setItems(current => current.map(item => item.id === event.callId ? { ...item, status: event.error ? "Failed" : "Completed", result: pretty(event.result), error: event.error, durationMs: event.durationMs } : item));
       } else if (event.type === "done") {
