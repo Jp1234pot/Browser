@@ -58,12 +58,12 @@ export function repairToolHistory(messages: Message[], maxMessages = 60): Messag
   let boundary = normalized.length;
   for (let index = 1; index < normalized.length; index++) {
     const message = normalized[index];
-    for (const id of toolResults(message)) open.delete(id);
-    for (const call of toolCalls(message)) open.set(call.id, call.format);
-    if (index >= target && open.size === 0) {
-      boundary = index + 1;
+    if (index >= target && open.size === 0 && !isToolResultMessage(message)) {
+      boundary = index;
       break;
     }
+    for (const id of toolResults(message)) open.delete(id);
+    for (const call of toolCalls(message)) open.set(call.id, call.format);
   }
   if (boundary > 1 && boundary < normalized.length) normalized.splice(1, boundary - 1);
   messages.splice(0, messages.length, ...normalized);
