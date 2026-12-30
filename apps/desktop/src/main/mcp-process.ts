@@ -100,5 +100,5 @@ export function buildMcpProcessLaunch(input: {
 }
 
 export function processTreeKillStrategy(platform: McpProcessPlatform) {
-  return platform === "win32" ? "taskkill-tree" : "proxy-supervised-process-group";
+  return platform === "win32" ? "windows-job-object-and-proxy-tree" : "proxy-supervised-process-group";
 }
