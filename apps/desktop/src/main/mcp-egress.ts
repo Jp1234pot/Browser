@@ -51,8 +51,9 @@ async function handle(socket: Socket, allowlist: string[]) {
         if (buffer.length > 32768) { cleanup(); rejectPromise(new Error("Proxy header too large")); }
         else if (buffer.includes("\r\n\r\n")) { cleanup(); resolve(); }
       };
-      const onClose = () => { cleanup(); rejectPromise(new Error("Proxy client closed")); };
+      let onClose = () => {};
       const cleanup = () => { socket.off("data", onData); socket.off("data", done); socket.off("error", rejectPromise); socket.off("close", onClose); };
+      onClose = () => { cleanup(); rejectPromise(new Error("Proxy client closed")); };
       socket.on("data", onData); socket.on("data", done); socket.once("error", rejectPromise); socket.once("close", onClose);
       done();
     });
