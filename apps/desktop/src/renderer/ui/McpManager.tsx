@@ -80,7 +80,7 @@ export default function McpManager() {
     </div>
     {current && <div className="space-y-3 rounded-xl border border-slate-700 p-3">
       <div><h3 className="text-sm font-semibold">{current.name} · primitives</h3><p className="text-xs text-slate-400">{current.serverInfo?.name ?? "Server metadata unavailable"} {current.serverInfo?.version ?? ""}</p></div>
-      <p className="text-[11px] leading-4 text-amber-200">External tools are disabled by default. Enable each tool individually before the assistant can see or invoke it.</p>
+      <p className="text-[11px] leading-4 text-amber-200">External tools are disabled by default. Enable each tool individually before the assistant can see or invoke it. Every call is checked again in the Electron main process. Optional domain rules use comma-separated BROWSER_MCP_DOMAIN_ALLOWLIST and BROWSER_MCP_DOMAIN_DENYLIST environment variables; denylist matches block execution.</p>
       {current.primitives.map(item => <details key={item.id} className="rounded-lg bg-slate-800 p-2">
         <summary className="cursor-pointer text-xs"><span className="text-indigo-300">{item.kind}</span> · {item.name}</summary>
         {item.kind === "tool" && <label className="mt-2 flex items-center gap-2 text-xs"><input type="checkbox" checked={item.enabled === true} disabled={busy || current.status !== "connected"} onChange={event => void run(() => window.browser.mcp.setToolEnabled(current.id, item.name, event.target.checked))} />Allow assistant to use this tool</label>}
