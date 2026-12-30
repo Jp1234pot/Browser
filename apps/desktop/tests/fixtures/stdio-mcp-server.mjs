@@ -8,7 +8,7 @@ for await (const line of input) {
   if (!("id" in message)) continue;
   let result;
   if (message.method === "initialize") {
-    result = { protocolVersion: "2025-03-26", capabilities: { tools: {} }, serverInfo: { name: "stdio-fixture", version: "1.0.0" } };
+    result = { protocolVersion: message.params?.protocolVersion ?? "2025-03-26", capabilities: { tools: {} }, serverInfo: { name: "stdio-fixture", version: "1.0.0" } };
   } else if (message.method === "tools/list") {
     result = { tools: [{ name: "fixture_snapshot", description: "Return a fixture snapshot", inputSchema: { type: "object", properties: {} }, annotations: { readOnlyHint: true } }] };
   } else if (message.method === "tools/call") {
