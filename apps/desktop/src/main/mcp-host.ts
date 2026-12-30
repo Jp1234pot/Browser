@@ -6,6 +6,7 @@ import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/cli
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 import { IPC, McpPrimitive, McpServerConfig, McpServerState } from "@browser/shared";
 import { isMcpToolEnabled, setMcpToolEnabled } from "./store";
+import { getActiveBrowserPageUrl } from "./browser-tools";
 
 type Transport = StdioClientTransport | StreamableHTTPClientTransport;
 type Entry = { config: McpServerConfig; client?: Client; transport?: Transport; state: McpServerState; generation: number; retry?: NodeJS.Timeout; retries: number; closing: boolean };
@@ -35,7 +36,7 @@ function domainRules(key: string) {
 function matchesDomain(origin: string, rule: string) {
   try {
     const url = new URL(origin);
-    const value = rule.replace(/^https?:\\/\\//, "").replace(/\\/$/, "");
+    const value = rule.replace(/^https?:\/\//, "").replace(/\/$/, "");
     if (value.startsWith("*.")) return url.hostname.endsWith(value.slice(1)) && url.hostname !== value.slice(2);
     return value.includes("://") ? url.origin === new URL(value).origin : url.hostname === value || url.host === value;
   } catch { return false; }
@@ -45,7 +46,7 @@ function extractTarget(args: Record<string, unknown>, fallback?: string): string
   const visit = (value: unknown, key = "", depth = 0) => {
     if (depth > 5 || candidates.length > 20 || value == null) return;
     if (typeof value === "string") {
-      if (/url|uri|href|origin|target|address|endpoint|page/i.test(key) || /^https?:\\/\\//i.test(value)) candidates.push(value);
+      if (/url|uri|href|origin|target|address|endpoint|page/i.test(key) || /^https?:\/\//i.test(value)) candidates.push(value);
     } else if (Array.isArray(value)) value.slice(0, 30).forEach(item => visit(item, key, depth + 1));
     else if (typeof value === "object") for (const [childKey, child] of Object.entries(value as Record<string, unknown>).slice(0, 60)) visit(child, childKey, depth + 1);
   };
@@ -58,7 +59,7 @@ function extractTarget(args: Record<string, unknown>, fallback?: string): string
 }
 function classifyRisk(name: string, annotations?: McpPrimitive["annotations"]): RiskKind {
   const value = name.toLowerCase();
-  if (/(exec[_:-]?code|execute[_:-]?code|run[_:-]?code|code[_:-]?exec|\\beval(?:uate)?\\b)/i.test(value) || (value.startsWith("playwright:") && /evaluate|execute|eval/i.test(value))) return "code";
+  if (/(exec[_:-]?(code|script|javascript|python|shell|command)|execute[_:-]?(code|script|javascript|python|shell|command)|run[_:-]?(code|script)|code[_:-]?exec|\\beval(?:uate)?\\b)/i.test(value) || /^(exec|shell|terminal|python|javascript|evaluate|eval)$/.test(value) || (value.startsWith("playwright:") && /evaluate|execute|eval/i.test(value))) return "code";
   if (/(upload|download|attach[_:-]?file|set[_:-]?input[_:-]?files|save[_:-]?file)/i.test(value)) return "file";
   if (/(auth|login|logout|credential|cookie|localstorage|sessionstorage|storage|token|password)/i.test(value)) return "auth";
   if (/(form[_:-]?submit|submit[_:-]?form|submit|send[_:-]?form)/i.test(value)) return "form";
@@ -84,6 +85,8 @@ function requestMcpApproval(input: { serverId: string; toolName: string; targetU
       resolve(decision);
     };
     const timer = setTimeout(() => {
+      const pending = pendingApprovals.get(approvalId);
+      if (pending?.signal && pending.abort) pending.signal.removeEventListener("abort", pending.abort);
       pendingApprovals.delete(approvalId);
       reject(new McpToolCallError("MCP_APPROVAL_TIMEOUT", "Approval timed out. The tool was not executed."));
     }, 60000);
@@ -98,7 +101,7 @@ function requestMcpApproval(input: { serverId: string; toolName: string; targetU
   });
 }
 async function authorizeMcpCall(entry: Entry, name: string, args: Record<string, unknown>, primitive: McpPrimitive, signal?: AbortSignal, contextUrl?: string) {
-  const fallback = contextUrl ?? (entry.config.transport === "http" ? entry.config.url : undefined);
+  const fallback = contextUrl ?? getActiveBrowserPageUrl() ?? (entry.config.transport === "http" ? entry.config.url : undefined);
   const targetUrl = extractTarget(args, fallback);
   let targetOrigin: string | undefined;
   try { targetOrigin = targetUrl ? new URL(targetUrl).origin : undefined; } catch {}
@@ -333,7 +336,8 @@ export async function callMcpTool(serverId: string, name: string, args: Record<s
     return redactMcpValue(result, entry.config);
   } catch (error) {
     if (error instanceof McpToolCallError) throw error;
-    throw new McpToolCallError(signal?.aborted ? "MCP_CALL_CANCELLED" : "MCP_TOOL_FAILED", errorText(error, configSecrets(entry.config)));
+    const timedOut = error instanceof Error && /timed out/i.test(error.message);
+    throw new McpToolCallError(signal?.aborted ? "MCP_CALL_CANCELLED" : timedOut ? "MCP_TOOL_TIMEOUT" : "MCP_TOOL_FAILED", errorText(error, configSecrets(entry.config)));
   }
 }
 export function getMcpTool(serverId: string, name: string) {
