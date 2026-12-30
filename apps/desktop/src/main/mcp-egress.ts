@@ -4,7 +4,7 @@ import { connect as netConnect } from "node:net";
 import { chmod, mkdir, unlink } from "node:fs/promises";
 import { dirname } from "node:path";
 
-const PRIVATE_V4 = /^(?:0\.|10\.|127\.|169\.254\.|192\.0\.(?:0|2)\.|192\.0\.88\.99\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.|100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.|198\.(?:18|19)\.|198\.51\.100\.|203\.0\.113\.|22[4-9]\.|23\d\.|24\d\.|25[0-5]\.)/;
+const PRIVATE_V4 = /^(?:0\.|10\.|127\.|169\.254\.|192\.0\.(?:0|2)\.|192\.88\.99\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.|100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.|198\.(?:18|19)\.|198\.51\.100\.|203\.0\.113\.|22[4-9]\.|23\d\.|24\d\.|25[0-5]\.)/;
 export function isPublicEgressAddress(address: string) {
   if (isIP(address) === 4) {
     const [a, b, c] = address.split(".").map(Number);
