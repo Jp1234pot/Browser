@@ -256,6 +256,7 @@ export default function Assistant() {
     setProgress("Loading replay…");
     try {
       const result = await window.browser.agent.replayLast(sessionId);
+      if (result.userMessage) setItems(current => [{ id: crypto.randomUUID(), kind: "user", text: result.userMessage }, ...current]);
       if (result.truncated) setItems(current => [...current, { id: crypto.randomUUID(), kind: "notice", text: "The recording reached its storage limit and may omit later events." }]);
     } catch (error) {
       const message = String(error);
