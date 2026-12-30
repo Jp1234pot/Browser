@@ -247,6 +247,23 @@ export default function Assistant() {
       error: error ? pretty(error) : undefined
     } : item));
   }
+  async function replayLast() {
+    if (!sessionId || running) return;
+    const id = crypto.randomUUID();
+    assistantId.current = id;
+    setItems([{ id: crypto.randomUUID(), kind: "notice", text: "Replaying the last encrypted recording. No live tools or model calls will run." }, { id, kind: "assistant", text: "" }]);
+    setRunning(true);
+    setProgress("Loading replay…");
+    try {
+      const result = await window.browser.agent.replayLast(sessionId);
+      if (result.truncated) setItems(current => [...current, { id: crypto.randomUUID(), kind: "notice", text: "The recording reached its storage limit and may omit later events." }]);
+    } catch (error) {
+      const message = String(error);
+      setItems(current => [...current, { id: crypto.randomUUID(), kind: "notice", text: message, error: message }]);
+      setRunning(false);
+      setProgress("");
+    }
+  }
   function newChat() {
     if (running && sessionId) void window.browser.agent.cancel(sessionId);
     setSessionId(""); setItems([]); setProgress(""); setRunning(false);
@@ -254,7 +271,7 @@ export default function Assistant() {
   return <aside className="flex h-full min-h-0 flex-col bg-slate-900 p-3 text-slate-100">
     <header className="mb-3 flex items-center justify-between gap-2">
       <div><h1 className="text-sm font-semibold tracking-wide">BROWSER ASSISTANT</h1><p className="text-[10px] text-slate-500">Agent · {serverStatuses.filter(server => server.status === "connected").length} MCP connected · {toolCatalog.length} tools</p></div>
-      <div className="flex gap-1"><button onClick={() => setSettings(value => !value)} className="rounded-lg px-2 py-1.5 text-xs hover:bg-slate-800">Settings</button><button onClick={newChat} className="rounded-lg px-2 py-1.5 text-xs hover:bg-slate-800">New chat</button></div>
+      <div className="flex gap-1"><button disabled={!sessionId || running} onClick={() => void replayLast()} className="rounded-lg px-2 py-1.5 text-xs hover:bg-slate-800 disabled:opacity-30" title="Replay the last encrypted run without executing tools">Replay</button><button onClick={() => setSettings(value => !value)} className="rounded-lg px-2 py-1.5 text-xs hover:bg-slate-800">Settings</button><button onClick={newChat} className="rounded-lg px-2 py-1.5 text-xs hover:bg-slate-800">New chat</button></div>
     </header>
     {settings && <div className="mb-3"><Settings close={() => setSettings(false)} /></div>}
     <div ref={scrollRef} className="min-h-0 flex-1 space-y-3 overflow-y-auto pr-1">
