@@ -5,13 +5,13 @@ import { chmod, mkdir, unlink } from "node:fs/promises";
 import { dirname } from "node:path";
 import { matchesDomain } from "./mcp-policy";
 
-const PRIVATE_V4 = /^(?:0\\.|10\\.|127\\.|169\\.254\\.|192\\.0\\.(?:0|2)\\.|192\\.168\\.|172\\.(?:1[6-9]|2\\d|3[01])\\.|100\\.(?:6[4-9]|[7-9]\\d|1[01]\\d|12[0-7])\\.|198\\.(?:18|19)\\.|198\\.51\\.100\\.|203\\.0\\.113\\.|22[4-9]\\.|23\\d\\.|24\\d\\.|25[0-5]\\.)/;
+const PRIVATE_V4 = /^(?:0\.|10\.|127\.|169\.254\.|192\.0\.(?:0|2)\.|192\.0\.88\.99\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.|100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.|198\.(?:18|19)\.|198\.51\.100\.|203\.0\.113\.|22[4-9]\.|23\d\.|24\d\.|25[0-5]\.)/;
 export function isPublicEgressAddress(address: string) {
   if (isIP(address) === 4) return !PRIVATE_V4.test(address) && address !== "255.255.255.255";
   if (isIP(address) !== 6) return false;
   const value = address.toLowerCase().split("%")[0];
   if (value.startsWith("::ffff:")) return isPublicEgressAddress(value.slice(7));
-  return value !== "::1" && value !== "::" && !value.startsWith("fc") && !value.startsWith("fd") && !/^fe[89ab]/.test(value) && !value.startsWith("ff") && !value.startsWith("2001:db8:");
+  return value !== "::1" && value !== "::" && !value.startsWith("fc") && !value.startsWith("fd") && !/^fe[89ab]/.test(value) && !value.startsWith("ff") && !value.startsWith("2001:db8:") && !value.startsWith("2002:") && !value.startsWith("64:ff9b:");
 }
 function permitted(host: string, allowlist: string[]) {
   return allowlist.some(rule => matchesDomain("https://" + host, rule));
