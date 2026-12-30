@@ -11,6 +11,7 @@ import { isMcpToolEnabled } from "./store";
 import { consumeCapability, hashArguments, issueCapability, HashChainTrace, RunCircuitBreaker, quarantineToolData, revokeCapabilities } from "./mcp-security";
 import { HumanQuestionBroker } from "./agent-human";
 import { AgentCassette } from "./agent-cassette";
+import { AgentRunSupervisor, type AgentRunLease } from "./agent-supervisor";
 
 type ToolBinding = { modelName: string; serverId?: string; name: string; domain: string; targetTabId?: string; annotations?: { readOnlyHint?: boolean; destructiveHint?: boolean }; schema: Record<string, unknown>; description?: string };
 type Session = { messages: any[]; controller?: AbortController };
@@ -29,8 +30,13 @@ const MAX_TOOL_ARGUMENTS = 64000;
 const MAX_SESSIONS = 24;
 const MAX_HISTORY_MESSAGES = 60;
 const MAX_ASSISTANT_CHARS = 32000;
-const MAX_RUN_TOOL_CALLS = 24;
-const MAX_RUN_TOOL_OUTPUT_CHARS = 64000;
+const runSupervisor = new AgentRunSupervisor({
+  deadlineMs: 300000,
+  maxActiveRuns: MAX_SESSIONS,
+  maxToolCalls: 24,
+  maxToolOutputChars: 64000,
+  maxAssistantChars: MAX_ASSISTANT_CHARS
+});
 
 function emit(event: AgentEvent) {
   runContext.getStore()?.appendEvent(event);
@@ -302,20 +308,22 @@ async function executeBinding(binding: ToolBinding, args: Record<string, unknown
 async function runSession(sessionId: string, userMessage: string) {
   if (!sessions.has(sessionId)) return;
   const runId = randomUUID();
+  let lease: AgentRunLease;
+  try { lease = runSupervisor.start(sessionId, runId); }
+  catch (error) { emit({ type: "error", message: safeError(error) }); return; }
   const cassette = new AgentCassette(sessionId, runId);
-  return runContext.run(cassette, () => runSessionWithCassette(sessionId, userMessage, runId, cassette));
+  return runContext.run(cassette, () => runSessionWithCassette(sessionId, userMessage, runId, cassette, lease));
 }
-async function runSessionWithCassette(sessionId: string, userMessage: string, runId: string, cassette: AgentCassette) {
+async function runSessionWithCassette(sessionId: string, userMessage: string, runId: string, cassette: AgentCassette, lease: AgentRunLease) {
   const session = sessions.get(sessionId);
-  if (!session) return;
-  const controller = new AbortController();
+  if (!session) { lease.finish(); return; }
+  const controller = lease.controller;
   session.controller = controller;
-  const signal = controller.signal;
+  const signal = lease.signal;
   let apiSecret = "";
   let agentTabId: string | undefined;
   const trace = new HashChainTrace();
   const breaker = new RunCircuitBreaker();
-  const runStarted = Date.now();
   try {
     const config = await readConfig();
     apiSecret = config?.apiKey ?? "";
@@ -333,9 +341,6 @@ async function runSessionWithCassette(sessionId: string, userMessage: string, ru
     await appendTrace(sessionId, runId, trace, { type: "run-start", runId, promptHash: createHash("sha256").update(JSON.stringify(session.messages)).digest("hex") });
     trimHistory(session);
     const llm = createLlmClient(config);
-    let streamedChars = 0;
-    let runToolCalls = 0;
-    let runToolOutputChars = 0;
     for (let turn = 0; turn < MAX_TURNS; turn++) {
       if (signal.aborted) throw new Error("Request cancelled");
       const bindings = toolBindings(agentPageId);
@@ -343,12 +348,11 @@ async function runSessionWithCassette(sessionId: string, userMessage: string, ru
         name: binding.modelName, description: binding.description,
         input_schema: binding.schema
       }));
-      if (Date.now() - runStarted > 300000) throw new Error("Agent run exceeded the five-minute wall-clock budget.");
+      lease.check();
       await appendTrace(sessionId, runId, trace, { type: "llm-turn", turn, promptHash: createHash("sha256").update(JSON.stringify(session.messages)).digest("hex") });
       emit({ type: "status", message: turn === 0 ? "Thinking…" : "Continuing with tool results…" });
       const result = await llm.streamTurn(modelMessages(config.provider, session.messages), modelTools, signal, token => {
-        streamedChars += token.length;
-        if (streamedChars > MAX_ASSISTANT_CHARS) throw new Error("Assistant response exceeded the 32,000 character limit");
+        lease.recordAssistantOutput(token.length);
         emit({ type: "token", text: token });
       });
       session.messages.push(result.assistantMessage);
@@ -362,7 +366,7 @@ async function runSessionWithCassette(sessionId: string, userMessage: string, ru
       }
       for (const requested of result.toolCalls) {
         if (signal.aborted) throw new Error("Request cancelled");
-        if (++runToolCalls > MAX_RUN_TOOL_CALLS) throw new Error("Agent run reached the 24 tool-call budget. Start a new request to continue.");
+        lease.recordToolCall();
         const binding = bindings.find(item => item.modelName === requested.name);
         if (!binding) {
           const error = "The model requested a tool that is no longer available.";
@@ -419,8 +423,7 @@ async function runSessionWithCassette(sessionId: string, userMessage: string, ru
           const output = mutation ? mutation.value : execution;
           if (output && typeof output === "object" && "isError" in output && output.isError === true) throw new Error(jsonOutput(output));
           const serialized = !binding.serverId && binding.name === "ask_human" ? JSON.stringify({ userResponse: String(output) }) : untrustedToolData(binding, output);
-          runToolOutputChars += serialized.length;
-          if (runToolOutputChars > MAX_RUN_TOOL_OUTPUT_CHARS) { controller.abort("Agent run exceeded its 64,000-character tool-output budget."); throw new Error("Agent run exceeded its 64,000-character tool-output budget."); }
+          lease.recordToolOutput(serialized.length);
           await appendTrace(sessionId, runId, trace, { type: "tool-result", callId: call.id, resultHash: createHash("sha256").update(serialized).digest("hex"), durationMs: Date.now() - started });
           cassette.appendToolResult({ callId: call.id, resultHash: createHash("sha256").update(JSON.stringify(output) ?? String(output)).digest("hex"), result: output });
           emit({ type: "tool-result", callId: call.id, result: eventOutput(output), durationMs: Date.now() - started, ...(mutation?.evidence ? { mutationEvidence: mutation.evidence } : {}), ...(mutation?.captureError ? { mutationCaptureError: mutation.captureError } : {}) });
@@ -453,6 +456,7 @@ async function runSessionWithCassette(sessionId: string, userMessage: string, ru
     revokeCapabilities(runId);
     if (agentTabId) await closeAgentBrowserPage(agentTabId).catch(() => undefined);
     session.controller = undefined;
+    lease.finish();
     await saveAgentCassette(cassette).catch(() => undefined);
   }
 }
@@ -490,7 +494,7 @@ export function registerAgentIpc(assertTrusted: (event: Electron.IpcMainInvokeEv
   });
   ipcMain.handle("agent:cancel", (event, sessionId: string) => {
     assertTrusted(event);
-    sessions.get(sessionId)?.controller?.abort("Cancelled by user");
+    runSupervisor.cancel(sessionId, "Cancelled by user");
   });
   ipcMain.handle("agent:answer-human", (event, questionId: string, answer: string) => {
     assertTrusted(event);
@@ -510,6 +514,7 @@ export function registerAgentIpc(assertTrusted: (event: Electron.IpcMainInvokeEv
 }
 
 export function shutdownAgent() {
+  runSupervisor.cancelAll("Browser is shutting down");
   for (const session of sessions.values()) session.controller?.abort("Browser is shutting down");
   for (const approval of approvals.values()) approval.resolve("deny");
   approvals.clear();
