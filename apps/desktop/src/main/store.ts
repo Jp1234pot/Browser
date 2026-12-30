@@ -110,6 +110,7 @@ export function autocomplete(query: string, limit = 8): Suggestion[] {
     FROM bookmarks b WHERE b.url LIKE ? ESCAPE '\\' OR b.title LIKE ? ESCAPE '\\'
     ORDER BY bookmarked DESC,lastVisited DESC LIMIT ?`, [query, term, term, term, term, Math.max(1, Math.min(20, limit))]);
 }
+export function updateVisitTitle(url: string, title: string) { transaction(() => database().run("UPDATE history SET title=? WHERE url=?", [title.slice(0,500), url])); }
 export function listBookmarks(): Bookmark[] {
   return rows<Bookmark>("SELECT id,url,title,created_at AS createdAt FROM bookmarks ORDER BY created_at DESC");
 }
@@ -136,8 +137,8 @@ export function closeTab(tab: { id: string; title: string; url: string }, max = 
 export function listClosedTabs(): ClosedTab[] {
   return rows<ClosedTab>("SELECT id,title,url,closed_at AS closedAt FROM closed_tabs ORDER BY closed_at DESC LIMIT 25");
 }
-export function takeClosedTab(): ClosedTab | undefined {
-  const item = listClosedTabs()[0];
+export function takeClosedTab(id?: string): ClosedTab | undefined {
+  const item = id ? rows<ClosedTab>("SELECT id,title,url,closed_at AS closedAt FROM closed_tabs WHERE id=?", [id])[0] : listClosedTabs()[0];
   if (!item) return undefined;
   transaction(() => database().run("DELETE FROM closed_tabs WHERE id=?", [item.id]));
   return item;
