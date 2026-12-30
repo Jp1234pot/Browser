@@ -338,7 +338,7 @@ export async function callNativeBrowserTool(name: string, args: Record<string, u
     if (!query || query.length > 2000) throw new Error("Search query must contain 1 to 2000 characters.");
     const searchUrl = "https://html.duckduckgo.com/html/?q=" + encodeURIComponent(query);
     await page.webContents.loadURL(searchUrl);
-    const raw = await page.webContents.executeJavaScript(`(() => {
+    const raw = await page.webContents.executeJavaScriptInIsolatedWorld(999, [{ code: `(() => {
       const rows = Array.from(document.querySelectorAll(".result, .results .web-result")).slice(0, 30);
       return rows.map(row => {
         const link = row.querySelector("a.result__a, a.result-link, h2 a");
@@ -348,12 +348,12 @@ export async function callNativeBrowserTool(name: string, args: Record<string, u
         try { url = new URL(url).searchParams.get("uddg") || url; } catch { /* Keep the observed result URL. */ }
         return { title: (link.innerText || link.textContent || "").trim().slice(0,500), url, snippet: (snippet?.innerText || snippet?.textContent || "").trim().slice(0,2000) };
       }).filter(Boolean);
-    })()`) as Array<{ title: string; url: string; snippet: string }>;
+    })()` }]) as Array<{ title: string; url: string; snippet: string }>;
     return { query, provider: "browser-tab", results: raw.filter(item => { try { return ["http:", "https:"].includes(new URL(item.url).protocol); } catch { return false; } }).slice(0, 30).map(item => ({ ...item, provider: "browser-tab" })) };
   }
   if (name === "browser_extract_page") {
     const maxChars = Math.max(500, Math.min(100000, Number(args.maxChars) || 30000));
-    const raw = await page.webContents.executeJavaScript(`(() => {
+    const raw = await page.webContents.executeJavaScriptInIsolatedWorld(999, [{ code: `(() => {
       const clean = value => String(value || "").trim().replace(/\\s+/g, " ").slice(0, 2000);
       const article = document.querySelector("main article, article, main, [role=main]") || document.body;
       const textRoot = article.cloneNode(true);
@@ -379,7 +379,7 @@ export async function callNativeBrowserTool(name: string, args: Record<string, u
         headings, text: (textRoot.innerText || textRoot.textContent || "").slice(0, ${maxChars}),
         links, tables, metadata
       };
-    })()`) as Parameters<typeof extractReadableContent>[0];
+    })()` }]) as Parameters<typeof extractReadableContent>[0];
     if (page.webContents.getURL() !== raw.url) throw new Error("Page navigated during extraction; retry on the current page.");
     return extractReadableContent(raw);
   }
