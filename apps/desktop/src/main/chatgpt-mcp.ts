@@ -221,9 +221,16 @@ async function withToolLock<T>(action: () => Promise<T>): Promise<T> {
 
 function textResult(value: unknown, fallback: string) {
   if (!value || typeof value !== "object" || Array.isArray(value)) return { content: [{ type: "text" as const, text: fallback }] };
-  let text = fallback;
-  try { text = JSON.stringify(value).slice(0, 48000); } catch { /* Keep the bounded fallback. */ }
-  return { structuredContent: value as Record<string, unknown>, content: [{ type: "text" as const, text }] };
+  let serialized = fallback;
+  try { serialized = JSON.stringify(value); } catch { /* Keep the bounded fallback. */ }
+  if (serialized.length > 48000) {
+    const preview = serialized.slice(0, 47000) + "…[result truncated]";
+    return {
+      structuredContent: { truncated: true, preview },
+      content: [{ type: "text" as const, text: preview }]
+    };
+  }
+  return { structuredContent: value as Record<string, unknown>, content: [{ type: "text" as const, text: serialized }] };
 }
 
 async function buildMcpServer() {
