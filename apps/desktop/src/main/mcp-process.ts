@@ -43,12 +43,12 @@ export function buildMcpProcessLaunch(input: {
     if (bwrap && prlimit && ip && input.egressSocketPath && input.egressSocketDir && input.egressBridgePath && !input.allowUnsandboxed) {
       if (!existsSync(cwd)) throw new Error("Linux MCP working directory does not exist.");
       const workspaceRoot = realpathSync(cwd);
-      if (workspaceRoot === "/" || workspaceRoot === env.HOME || workspaceRoot === "/home" || workspaceRoot === "/root" || workspaceRoot === "/workspace" || within(workspaceRoot, "/workspace") || within(workspaceRoot, "/runtime")) throw new Error("Linux stdio MCP requires a narrow working directory; do not use the filesystem root or home directory.");
+      const standardRoots = ["/usr", "/bin", "/sbin", "/lib", "/lib64", "/opt"];
+      const within = (value: string, root: string) => value === root || value.startsWith(root.endsWith("/") ? root : root + "/");
+      if (workspaceRoot === "/" || workspaceRoot === env.HOME || workspaceRoot === "/home" || workspaceRoot === "/root" || within(workspaceRoot, "/workspace") || within(workspaceRoot, "/runtime")) throw new Error("Linux stdio MCP requires a narrow working directory; do not use the filesystem root or home directory.");
       const commandCandidate = isAbsolute(command) ? command : command.includes("/") ? resolve(cwd, command) : findExecutable(command, env, "linux");
       if (!commandCandidate || !existsSync(commandCandidate)) throw new Error("Linux MCP command could not be resolved to an executable inside the sandbox.");
       const commandPath = realpathSync(commandCandidate);
-      const standardRoots = ["/usr", "/bin", "/sbin", "/lib", "/lib64", "/opt"];
-      const within = (value: string, root: string) => value === root || value.startsWith(root.endsWith("/") ? root : root + "/");
       const inWorkspace = within(commandPath, workspaceRoot);
       const runtimeDirs = [...new Set((input.runtimePaths ?? [process.execPath, input.egressBridgePath]).filter(path => path && existsSync(path)).map(path => realpathSync(path)).filter(path => !standardRoots.some(root => within(path, root)) && !within(path, workspaceRoot)).map(path => dirname(path)))];
       const commandMounted = standardRoots.some(root => within(commandPath, root)) || inWorkspace || runtimeDirs.some(root => within(commandPath, root));
