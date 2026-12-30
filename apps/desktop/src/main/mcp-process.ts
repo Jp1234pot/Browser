@@ -22,7 +22,7 @@ function resolveRuntimeDirectories(paths: string[], homeRoot: string | undefined
   return paths.filter(path => existsSync(path)).map(path => {
     const resolved = realpathSync(path);
     if (!statSync(resolved).isDirectory()) throw new Error("MCP runtime cache path must be a directory.");
-    const cacheRoots = homeRoot && homeRoot !== "/" ? [join(homeRoot, ".cache"), join(homeRoot, "Library", "Caches")] : [];
+    const cacheRoots = homeRoot && homeRoot !== "/" ? [join(homeRoot, ".cache", "ms-playwright"), join(homeRoot, "Library", "Caches", "ms-playwright")] : [];
     const insideCache = basename(resolved) === "ms-playwright" && cacheRoots.some(root => resolved !== root && within(resolved, root));
     const insideWorkspace = within(resolved, workspaceRoot);
     const insideSystem = standardRoots.some(root => within(resolved, root));
