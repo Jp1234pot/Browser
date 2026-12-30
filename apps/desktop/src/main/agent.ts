@@ -8,10 +8,10 @@ import { callMcpTool, getMcpServers, getMcpToolDomain } from "./mcp-host";
 import { browserTools, browserToolDomain, callBrowserTool, getActiveBrowserTabId, getActiveBrowserPageUrl } from "./browser-tools";
 import { createLlmClient, type ModelTool } from "./llm-client";
 import { isMcpToolEnabled } from "./store";
-import { HashChainTrace, RunCircuitBreaker, quarantineToolData } from "./mcp-security";
+import { consumeCapability, hashArguments, issueCapability, HashChainTrace, RunCircuitBreaker, quarantineToolData } from "./mcp-security";
 
 type ToolBinding = { modelName: string; serverId?: string; name: string; domain: string; targetTabId?: string; annotations?: { readOnlyHint?: boolean; destructiveHint?: boolean }; schema: Record<string, unknown>; description?: string };
-type Session = { messages: any[]; allowed: Set<string>; controller?: AbortController };
+type Session = { messages: any[]; controller?: AbortController };
 type PendingApproval = { sessionId: string; resolve: (decision: "once" | "allow" | "deny") => void };
 const sessions = new Map<string, Session>();
 const approvals = new Map<string, PendingApproval>();
@@ -159,7 +159,7 @@ async function appendTrace(sessionId: string, runId: string, trace: HashChainTra
   await appendFile(path, JSON.stringify(record) + "\n", { mode: 0o600 });
 }
 function trimHistory(session: Session) { if (session.messages.length > MAX_HISTORY_MESSAGES + 1) session.messages.splice(1, session.messages.length - MAX_HISTORY_MESSAGES); }
-async function executeBinding(binding: ToolBinding, args: Record<string, unknown>, parentSignal: AbortSignal, approved: boolean, callId: string) {
+async function executeBinding(binding: ToolBinding, args: Record<string, unknown>, parentSignal: AbortSignal, approved: boolean, callId: string, capability: string, runId: string) {
   const controller = new AbortController();
   let rejectStopped: (error: Error) => void = () => undefined;
   const stopped = new Promise<never>((_, reject) => { rejectStopped = reject; });
@@ -183,6 +183,7 @@ async function executeBinding(binding: ToolBinding, args: Record<string, unknown
       if (getMcpToolDomain(binding.serverId) !== binding.domain) throw new Error("MCP target changed after approval. Request the action again.");
       if (requiresApproval({ ...binding, annotations: tool.annotations }) && !approved) throw new Error("MCP tool permissions changed and require fresh approval.");
     }
+    if (!consumeCapability(capability, { runId, origin: binding.domain, toolNamespace: (binding.serverId ?? "browser") + ":" + binding.name, argsHash: hashArguments(args) })) throw new Error("Tool call capability is invalid, expired, or already consumed.");
     const call = binding.serverId
       ? callMcpTool(binding.serverId, binding.name, args, controller.signal, getActiveBrowserPageUrl(binding.targetTabId), callId)
       : callBrowserTool(binding.name, args, controller.signal, binding.targetTabId, binding.domain);
@@ -233,6 +234,7 @@ async function runSession(sessionId: string, userMessage: string) {
         emit({ type: "token", text: token });
       });
       session.messages.push(result.assistantMessage);
+      await appendTrace(sessionId, runId, trace, { type: "llm-response", turn, responseHash: createHash("sha256").update(JSON.stringify(result.assistantMessage)).digest("hex"), toolCallCount: result.toolCalls.length });
       if (result.toolCalls.length > MAX_TOOL_CALLS_PER_TURN) throw new Error("Model requested more than 12 tools in one turn");
       if (!result.toolCalls.length) {
         await appendTrace(sessionId, runId, trace, { type: "run-end", status: "completed" });
@@ -271,7 +273,7 @@ async function runSession(sessionId: string, userMessage: string) {
         if (breaker.observe(scope)) throw new Error("Agent circuit breaker stopped a repeated identical tool-call cycle.");
         await appendTrace(sessionId, runId, trace, { type: "tool-call", callId: requested.id, tool: binding.name, serverId: binding.serverId ?? "browser", argsHash: createHash("sha256").update(JSON.stringify(requested.arguments)).digest("hex") });
         let approved = false;
-        if (requiresApproval(binding) && !session.allowed.has(scope)) {
+        if (requiresApproval(binding)) {
           const decision = await waitForApproval(sessionId, binding, call, signal);
           await appendTrace(sessionId, runId, trace, { type: "approval", callId: requested.id, decision });
           if (decision === "deny") {
@@ -281,12 +283,12 @@ async function runSession(sessionId: string, userMessage: string) {
             else session.messages.push({ role: "tool", tool_call_id: call.id, content: denied });
             continue;
           }
-          if (decision === "allow") session.allowed.add(scope);
           approved = true;
         } else if (requiresApproval(binding)) approved = true;
+        const capability = issueCapability({ runId, origin: binding.domain, toolNamespace: (binding.serverId ?? "browser") + ":" + binding.name, argsHash: hashArguments(requested.arguments), expiresAt: Date.now() + 30000 });
         const started = Date.now();
         try {
-          const output = await executeBinding(binding, requested.arguments, signal, approved, requested.id);
+          const output = await executeBinding(binding, requested.arguments, signal, approved, requested.id, capability, runId);
           if (output && typeof output === "object" && "isError" in output && output.isError === true) throw new Error(jsonOutput(output));
           const serialized = untrustedToolData(binding, output);
           runToolOutputChars += serialized.length;
@@ -309,6 +311,7 @@ async function runSession(sessionId: string, userMessage: string) {
         }
       }
     }
+    await appendTrace(sessionId, runId, trace, { type: "run-end", status: "turn-limit" });
     emit({ type: "status", message: "Reached the tool-call turn limit. Ask a follow-up to continue." });
     emit({ type: "done" });
   } catch (error) {
@@ -343,7 +346,7 @@ export function registerAgentIpc(assertTrusted: (event: Electron.IpcMainInvokeEv
         if (!idle) throw new Error("Too many active conversations");
         sessions.delete(idle[0]);
       }
-      session = { messages: [], allowed: new Set() };
+      session = { messages: [] };
       sessions.set(sessionId, session);
     }
     if (session.controller) throw new Error("This conversation is already processing a message");
