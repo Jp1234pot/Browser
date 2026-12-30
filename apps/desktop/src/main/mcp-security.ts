@@ -28,7 +28,7 @@ function safeSchemaPattern(pattern: string) {
   if (/\([^()]*[+*{][^()]*\)[+*{]/.test(pattern) || /\([^()]*\|[^()]*\)[+*{]/.test(pattern)) return false;
   for (const match of pattern.matchAll(/\{(\d+)(?:,(\d*))?\}/g)) {
     const minimum = Number(match[1]);
-    const maximum = match[2] ? Number(match[2]) : minimum;
+    const maximum = match[2] === undefined ? minimum : match[2] === "" ? Infinity : Number(match[2]);
     if (minimum > 10000 || maximum > 10000) return false;
   }
   return true;
