@@ -59,7 +59,7 @@ export function buildMcpProcessLaunch(input: {
         }
         return undefined;
       };
-      const runtimeCandidates = [...(input.runtimePaths ?? [process.execPath, input.egressBridgePath]).filter(path => path && existsSync(path)).map(path => realpathSync(path)).filter(path => !standardRoots.some(root => within(path, root)) && !within(path, workspaceRoot)).map(path => dirname(path)), ...(input.runtimeDirectories ?? []).filter(path => existsSync(path)).map(path => realpathSync(path)).filter(path => !standardRoots.some(root => within(path, root)) && !within(path, workspaceRoot))];
+      const runtimeCandidates = [...(input.runtimePaths ?? [process.execPath, input.egressBridgePath]).filter((path): path is string => typeof path === "string" && existsSync(path)).map(path => realpathSync(path)).filter(path => !standardRoots.some(root => within(path, root)) && !within(path, workspaceRoot)).map(path => dirname(path)), ...(input.runtimeDirectories ?? []).filter(path => existsSync(path)).map(path => realpathSync(path)).filter(path => !standardRoots.some(root => within(path, root)) && !within(path, workspaceRoot))];
       const nodeRoot = nodeRuntimeRoot(commandPath);
       if (nodeRoot && !runtimeCandidates.includes(nodeRoot)) runtimeCandidates.push(nodeRoot);
       const runtimeDirs = [...new Set(runtimeCandidates)];
@@ -124,7 +124,7 @@ export function buildMcpProcessLaunch(input: {
         }
         return undefined;
       };
-      const runtimeCandidates = [...(input.runtimePaths ?? [process.execPath, input.egressBridgePath]).filter(path => path && existsSync(path)).map(path => realpathSync(path)).filter(path => !standardRoots.some(root => within(path, root)) && !within(path, workspaceRoot)).map(path => dirname(path)), ...(input.runtimeDirectories ?? []).filter(path => existsSync(path)).map(path => realpathSync(path)).filter(path => !standardRoots.some(root => within(path, root)) && !within(path, workspaceRoot))];
+      const runtimeCandidates = [...(input.runtimePaths ?? [process.execPath, input.egressBridgePath]).filter((path): path is string => typeof path === "string" && existsSync(path)).map(path => realpathSync(path)).filter(path => !standardRoots.some(root => within(path, root)) && !within(path, workspaceRoot)).map(path => dirname(path)), ...(input.runtimeDirectories ?? []).filter(path => existsSync(path)).map(path => realpathSync(path)).filter(path => !standardRoots.some(root => within(path, root)) && !within(path, workspaceRoot))];
       const nodeRoot = nodeRuntimeRoot(commandPath);
       if (nodeRoot && !runtimeCandidates.includes(nodeRoot)) runtimeCandidates.push(nodeRoot);
       const runtimeDirs = [...new Set(runtimeCandidates)];
