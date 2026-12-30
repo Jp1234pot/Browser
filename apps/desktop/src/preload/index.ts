@@ -13,6 +13,7 @@ const agent: AgentAPI = {
   }
 };
 const api: BrowserAPI = {
+  chrome: { setExpanded: expanded => ipcRenderer.invoke(IPC.chromeSetExpanded, expanded) },
   agent,
   tabs: {
     list: () => ipcRenderer.invoke(IPC.tabsList) as Promise<BrowserTab[]>,
