@@ -4,7 +4,6 @@ import type { Session, WebContents } from "electron";
 import { buildMutationEvidence, type MutationEvidence, type MutationSnapshot } from "./browser-mutation.ts";
 
 type ActivePage = { state: BrowserTab; webContents: WebContents; session: Session };
-type BrowserMutationResult = { __browserMutation: true; value: unknown; evidence?: MutationEvidence; captureError?: string };
 let getActivePage: (tabId?: string) => ActivePage | undefined = () => undefined;
 let createAgentPage: (url: string) => Promise<string> = async () => { throw new Error("Agent browser isolation is unavailable."); };
 let closeAgentPage: (tabId: string) => Promise<void> = async () => undefined;
@@ -101,7 +100,7 @@ async function captureMutationSnapshot(page: ActivePage): Promise<MutationSnapsh
     forms: Array.isArray(raw.forms) ? raw.forms.slice(0, 256) : [],
     cookies: cookies.slice(0, 256).map(cookie => ({
       key: cookie.name + "|" + cookie.domain + "|" + cookie.path,
-      valueHash: createHash("sha256").update(cookie.value).digest("hex")
+      valueHash: createHash("sha256").update(JSON.stringify([cookie.value, cookie.secure, cookie.httpOnly, cookie.sameSite, cookie.expirationDate, cookie.session])).digest("hex")
     })),
     domTruncated: raw.domTruncated === true
   };
