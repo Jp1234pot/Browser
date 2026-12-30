@@ -155,7 +155,7 @@ async function snapshot(page: Page, args: Record<string, unknown>) {
     const frameLimit = remainingNodes;
     const frameUrl = frame.url, depth = frameDepth(frame);
     try {
-      const result = await frame.executeJavaScript<Record<string, unknown>>(`(() => {
+      const result = await frame.executeJavaScript<{ interactive: unknown[]; [key: string]: unknown }>(`(() => {
         const state = ${refRuntime};
         const selector = "a[href],button,input,textarea,select,[role],[contenteditable=true],[tabindex]:not([tabindex='-1'])";
         const nodes = Array.from(document.querySelectorAll(selector)).slice(0, ${frameLimit});
