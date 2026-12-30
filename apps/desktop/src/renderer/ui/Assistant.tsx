@@ -165,18 +165,18 @@ export default function Assistant() {
     void refresh();
     const changed = window.browser.mcp.onChanged(() => { void refresh(); });
     const approvals = window.browser.mcp.onApprovalRequest((request: McpApprovalRequest) => {
+      const itemId = request.callId ?? request.approvalId;
+      setItems(current => {
+        const index = current.findIndex(item => item.id === itemId);
+        if (index < 0) return [...current, { id: itemId, kind: "tool", status: "pending-approval", approvalRequest: request, pending: true }];
+        return current.map((item, i) => i === index ? { ...item, status: "pending-approval", approvalRequest: request, pending: true } : item);
+      });
       void window.browser.mcp.serverStatus().then(statuses => {
         if (!active) return;
         setServerStatuses(statuses);
         const serverName = statuses.find(server => server.id === request.serverId)?.name;
-        setItems(current => {
-          const index = current.findIndex(item => item.id === request.callId);
-          if (index < 0) return [...current, { id: request.callId ?? request.approvalId, kind: "tool", status: "pending-approval", approvalRequest: request, pending: true, serverName }];
-          return current.map((item, i) => i === index ? { ...item, status: "pending-approval", approvalRequest: request, pending: true, serverName } : item);
-        });
-      }).catch(() => {
-        setItems(current => [...current, { id: request.callId ?? request.approvalId, kind: "tool", status: "pending-approval", approvalRequest: request, pending: true }]);
-      });
+        if (serverName) setItems(current => current.map(item => item.id === itemId && item.approvalRequest?.approvalId === request.approvalId ? { ...item, serverName } : item));
+      }).catch(() => undefined);
     });
     return () => { active = false; changed(); approvals(); };
   }, []);
