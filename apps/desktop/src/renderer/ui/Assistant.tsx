@@ -5,7 +5,7 @@ import McpManager from "./McpManager";
 type TimelineItem = {
   id: string; kind: "user" | "assistant" | "tool" | "approval" | "notice";
   text?: string; call?: AgentToolCall; domain?: string; result?: string;
-  status?: string; error?: string; durationMs?: number; approvalId?: string; pending?: boolean;
+  status?: string; error?: string; durationMs?: number; approvalId?: string; mcpApprovalId?: string; mcpToolName?: string; allowSession?: boolean; pending?: boolean;
 };
 const pretty = (value: unknown) => {
   if (typeof value === "string") return value;
@@ -17,7 +17,7 @@ function ToolCard({ item, onApprove }: { item: TimelineItem; onApprove: (item: T
   try { const parsed = JSON.parse(item.result ?? ""); if (typeof parsed.dataUrl === "string") imageSrc = parsed.dataUrl; } catch { /* Plain text tool output. */ }
   return <article className="rounded-xl border border-slate-700 bg-slate-800/80 p-3 text-xs">
     <div className="flex items-center justify-between gap-2">
-      <span className="font-semibold text-indigo-300">{item.kind === "approval" ? "Approval required" : item.call?.name}</span>
+      <span className="font-semibold text-indigo-300">{item.kind === "approval" ? "Approval required" : item.call?.name ?? item.mcpToolName}</span>
       <span className={item.error ? "text-red-300" : "text-slate-400"}>{item.status || (item.pending ? "Waiting" : item.durationMs != null ? item.durationMs + " ms" : "Tool call")}</span>
     </div>
     {item.domain && <p className="mt-1 break-all text-[10px] text-slate-500">{item.domain}</p>}
@@ -124,7 +124,7 @@ export default function Assistant() {
   async function approve(item: TimelineItem, decision: "once" | "allow" | "deny") {
     if (!item.approvalId) return;
     setItems(current => current.map(value => value.id === item.id ? { ...value, pending: false, status: decision === "deny" ? "Denied" : decision === "allow" ? "Allowed for this session" : "Approved once" } : value));
-    await window.browser.agent.approve(item.approvalId, decision);
+    if (item.mcpApprovalId) await window.browser.mcp.approve(item.mcpApprovalId, decision);\n    else if (item.approvalId) await window.browser.agent.approve(item.approvalId, decision);
   }
   function newChat() {
     if (running && sessionId) void window.browser.agent.cancel(sessionId);
