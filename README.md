@@ -2,6 +2,8 @@
 
 A desktop AI browser foundation built with Electron, TypeScript, React, Vite, and Tailwind CSS.
 
+`feature/agentic-sidebar` is the Electron + TypeScript + React implementation. Rust/Tauri experiments stay in a separate branch or repository.
+
 ## Workspace
 
 - `apps/desktop`: Electron main/preload processes and the React renderer.
@@ -24,10 +26,12 @@ npm run build
 
 ## Security model
 
-- Browser pages are hosted in `WebContentsView` instances with context isolation, sandboxing, and Node integration disabled.
+- Every `WebContentsView` enables context isolation, sandboxing, web security, and disables Node integration and insecure content.
 - The trusted chrome and sidebar are separate local renderer views with a narrow preload bridge.
 - Web pages receive no preload bridge and cannot access Electron, Node.js, or MCP clients.
-- IPC handlers live in the main process and expose only explicit tab operations.
+- IPC handlers live in the main process, validate trusted application senders, and expose explicit operations.
+- Playwright MCP uses isolated mode with WebMCP disabled by default. Mutating, unknown, and code-execution tools require approval; page-provided annotations cannot grant trust.
+- Agent runs have bounded tool-call, response, and tool-output budgets. Stop run cancels the active tool call.
 - Each tab receives its own persistent Electron session partition.
 
 ## Layout
