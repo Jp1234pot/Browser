@@ -24,7 +24,7 @@ const api: BrowserAPI = {
     forward: (id: TabId) => ipcRenderer.invoke(IPC.tabsForward, id),
     reload: (id: TabId) => ipcRenderer.invoke(IPC.tabsReload, id),
     listClosed: () => ipcRenderer.invoke(IPC.tabsClosedList) as Promise<ClosedTab[]>,
-    reopenClosed: () => ipcRenderer.invoke(IPC.tabsReopenClosed) as Promise<BrowserTab | null>
+    reopenClosed: (id?: string) => ipcRenderer.invoke(IPC.tabsReopenClosed, id) as Promise<BrowserTab | null>
   },
   history: {
     list: (query?: string, limit?: number) => ipcRenderer.invoke(IPC.historyList, query, limit) as Promise<HistoryEntry[]>,
