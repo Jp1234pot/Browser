@@ -6,7 +6,8 @@ type CassettePayload =
   | { kind: "tool-call"; callId: string; tool: string; serverId?: string; origin: string; argsHash: string; arguments: Record<string, unknown>; schemaHash: string }
   | { kind: "tool-result"; callId: string; resultHash: string; result: unknown }
   | { kind: "tool-error"; callId: string; errorHash: string; error: string }
-  | { kind: "llm-response"; turn: number; message: unknown };
+  | { kind: "llm-response"; turn: number; message: unknown }
+  | { kind: "user-input"; message: string };
 
 type CassetteRecord = { sequence: number; previousHash: string; hash: string; payload: CassettePayload };
 
@@ -55,6 +56,10 @@ export class AgentCassette {
 
   appendLlmResponse(input: Omit<Extract<CassettePayload, { kind: "llm-response" }>, "kind">) {
     return this.append({ kind: "llm-response", ...input });
+  }
+
+  appendUserInput(message: string) {
+    return this.append({ kind: "user-input", message });
   }
 
   events() {
