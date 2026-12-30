@@ -33,11 +33,12 @@ function stop(signal: NodeJS.Signals) {
 process.on("SIGTERM", () => stop("SIGTERM"));
 process.on("SIGINT", () => stop("SIGTERM"));
 process.stdin.on("error", () => stop("SIGTERM"));
+process.stdin.once("end", () => stop("SIGTERM"));
 
 try {
   child = spawn(command, args, {
     cwd: process.cwd(),
-    env: process.env,
+    env: Object.fromEntries(Object.entries(process.env).filter(([key]) => key !== "ELECTRON_RUN_AS_NODE")) as NodeJS.ProcessEnv,
     stdio: ["pipe", "pipe", "pipe"],
     detached: process.platform !== "win32",
     windowsHide: true
