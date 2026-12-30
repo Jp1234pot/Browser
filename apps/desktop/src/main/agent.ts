@@ -412,14 +412,18 @@ async function runSessionWithCassette(sessionId: string, userMessage: string, ru
         const capability = issueCapability({ runId, origin: binding.domain, toolNamespace: (binding.serverId ?? "browser") + ":" + binding.name, argsHash: hashArguments(requested.arguments), expiresAt: Date.now() + 30000 });
         const started = Date.now();
         try {
-          const output = await executeBinding(binding, requested.arguments, signal, approved, requested.id, capability, runId);
+          const execution = await executeBinding(binding, requested.arguments, signal, approved, requested.id, capability, runId);
+          const mutation = !binding.serverId && execution && typeof execution === "object" && "__browserMutation" in execution && execution.__browserMutation === true
+            ? execution as { __browserMutation: true; value: unknown; evidence?: import("./browser-mutation").MutationEvidence; captureError?: string }
+            : undefined;
+          const output = mutation ? mutation.value : execution;
           if (output && typeof output === "object" && "isError" in output && output.isError === true) throw new Error(jsonOutput(output));
           const serialized = !binding.serverId && binding.name === "ask_human" ? JSON.stringify({ userResponse: String(output) }) : untrustedToolData(binding, output);
           runToolOutputChars += serialized.length;
           if (runToolOutputChars > MAX_RUN_TOOL_OUTPUT_CHARS) { controller.abort("Agent run exceeded its 64,000-character tool-output budget."); throw new Error("Agent run exceeded its 64,000-character tool-output budget."); }
           await appendTrace(sessionId, runId, trace, { type: "tool-result", callId: call.id, resultHash: createHash("sha256").update(serialized).digest("hex"), durationMs: Date.now() - started });
           cassette.appendToolResult({ callId: call.id, resultHash: createHash("sha256").update(JSON.stringify(output) ?? String(output)).digest("hex"), result: output });
-          emit({ type: "tool-result", callId: call.id, result: eventOutput(output), durationMs: Date.now() - started });
+          emit({ type: "tool-result", callId: call.id, result: eventOutput(output), durationMs: Date.now() - started, ...(mutation?.evidence ? { mutationEvidence: mutation.evidence } : {}), ...(mutation?.captureError ? { mutationCaptureError: mutation.captureError } : {}) });
           if (config.provider === "anthropic") session.messages.push({ role: "user", content: [{ type: "tool_result", tool_use_id: call.id, content: serialized }] });
           else session.messages.push({ role: "tool", tool_call_id: call.id, content: serialized });
         } catch (error) {
