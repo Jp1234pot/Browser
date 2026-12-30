@@ -88,7 +88,7 @@ export function buildMcpProcessLaunch(input: {
         env: proxyEnv,
         cwd,
         sandboxed: true,
-        isolation: "bubblewrap: read-only root, private PID/user namespaces, network namespace with loopback-only egress bridge, host-side DNS-pinned allowlist proxy, bounded address-space/file descriptors/file size/process count"
+        isolation: "bubblewrap: read-only system root with host home/state directories masked and a read-only selected workspace, private PID/user namespaces, network namespace with loopback-only egress bridge, host-side DNS-pinned allowlist proxy, bounded address-space/file descriptors/file size/process count"
       };
     }
     if (!input.allowUnsandboxed) throw new Error("Linux stdio MCP isolation requires bubblewrap, prlimit, iproute2, and an active egress broker. Install the sandbox tools and configure the broker before starting stdio MCP.");
