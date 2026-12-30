@@ -21,7 +21,8 @@ const target = {
   selector: { type: "string", minLength: 1, maxLength: 2048 },
   role: { type: "string", minLength: 1, maxLength: 80 },
   name: { type: "string", minLength: 1, maxLength: 512 },
-  text: { type: "string", minLength: 1, maxLength: 512 }
+  text: { type: "string", minLength: 1, maxLength: 512 },
+  frameUrl: { type: "string", minLength: 1, maxLength: 2048 }
 };
 const targetRequired: string[] = [];
 const targetSchema = (extra: Record<string, unknown>, required: string[] = targetRequired) => schema({ ...target, ...extra }, required);
@@ -42,7 +43,7 @@ export const nativeBrowserTools = [
 ] as const;
 
 export function isNativeBrowserTool(name: string) { return nativeBrowserTools.some(tool => tool.name === name); }
-export function isRefGenerationCurrent(refId: string, generation: string) { return /^br-([0-9a-f-]{36})-\\d+$/.test(refId) && refId.startsWith("br-" + generation + "-"); }
+export function isRefGenerationCurrent(refId: string, generation: string) { const match = /^br-([0-9a-f-]{36})-([0-9]+)$/.exec(refId); return Boolean(match && match[1] === generation); }
 export function resolveTabTarget(tabIds: string[], requested?: string, active?: string) { const id = requested || active; if (!id || !tabIds.includes(id)) throw new Error("Unknown Agent tab."); return id; }
 
 export function classifyNavigationError(error: unknown) {
@@ -58,7 +59,7 @@ export function classifyNavigationError(error: unknown) {
 
 function js(value: unknown) { return JSON.stringify(value); }
 function pageFor(tabId?: string) {
-  const id = tabId ?? selectedTabId;
+  const id = selectedTabId ?? tabId;
   const page = host.getActivePage(id);
   if (!page || page.webContents.isDestroyed()) throw new Error("The target browser tab is no longer available.");
   return page;
@@ -108,10 +109,15 @@ const resolveScript = (input: Record<string, unknown>) => `(() => {
 })()`;
 
 async function resolveElement(page: Page, args: Record<string, unknown>) {
+  const frameUrl = typeof args.frameUrl === "string" ? args.frameUrl : "";
+  const frame = frameUrl ? page.webContents.mainFrame.framesInSubtree.find(item => item.url === frameUrl) : page.webContents.mainFrame;
+  if (!frame) throw new Error("The requested frame is no longer available.");
   let lastError: unknown;
   for (let attempt = 0; attempt < MAX_RETRIES; attempt++) {
     try {
-      return await page.webContents.executeJavaScript(`(() => { const result = ${resolveScript(args)}; const el = result.el; return { method: result.method, stale: result.stale, tag: el.tagName, text: String(el.innerText || el.textContent || el.getAttribute("aria-label") || "").trim().slice(0,300), refId: el.getAttribute("data-browser-ref") || null, rect: (() => { const r=el.getBoundingClientRect(); return {x:r.x,y:r.y,width:r.width,height:r.height}; })() }; })()`);
+      const info = await frame.executeJavaScript(`(() => { const result = ${resolveScript(args)}; const el = result.el; return { method: result.method, stale: result.stale, tag: el.tagName, text: String(el.innerText || el.textContent || el.getAttribute("aria-label") || "").trim().slice(0,300), rect: (() => { const r=el.getBoundingClientRect(); return {x:r.x,y:r.y,width:r.width,height:r.height}; })() }; })()`);
+      if (frame.url !== frameUrl && frameUrl) throw new Error("The target frame navigated during resolution.");
+      return { frame, info };
     } catch (error) {
       lastError = error;
       if (!String(error).includes("STALE_ELEMENT") && !String(error).includes("ELEMENT_NOT_FOUND")) throw error;
@@ -225,13 +231,25 @@ export async function callNativeBrowserTool(name: string, args: Record<string, u
     const redirects: string[] = [];
     const onRedirect = (_event: Electron.Event, nextUrl: string) => { if (redirects.length < 20) redirects.push(nextUrl.slice(0,2048)); };
     page.webContents.on("will-redirect", onRedirect);
-    try { await page.webContents.loadURL(url.toString()); return { navigated: true, url: page.webContents.getURL(), redirects }; }
-    catch (error) { const classification = classifyNavigationError(error); throw Object.assign(new Error(classification.message), { code: classification.code, classification: classification.kind, redirects }); }
-    finally { page.webContents.removeListener("will-redirect", onRedirect); }
+    let attempts = 0;
+    try {
+      while (true) {
+        if (signal.aborted) throw new Error("Tool call cancelled");
+        try { await page.webContents.loadURL(url.toString()); break; }
+        catch (error) {
+          const classification = classifyNavigationError(error);
+          const retryable = classification.kind === "transient" && ["ERR_TIMED_OUT", "ERR_CONNECTION_RESET", "ERR_CONNECTION_CLOSED", "ERR_NETWORK_CHANGED"].includes(classification.code);
+          if (!retryable || attempts >= 1) throw Object.assign(new Error(classification.message), { code: classification.code, classification: classification.kind, redirects, attempts: attempts + 1 });
+          attempts++;
+          await new Promise(resolve => setTimeout(resolve, 250));
+        }
+      }
+      return { navigated: true, url: page.webContents.getURL(), redirects, attempts: attempts + 1 };
+    } finally { page.webContents.removeListener("will-redirect", onRedirect); }
   }
   if (name === "browser_click" || name === "browser_fill") {
     const resolved = await resolveElement(page, args);
-    return page.webContents.executeJavaScript(`(() => { const {el}=${resolveScript(args)}; ${name === "browser_click" ? `const form=el.closest("form"), submit=el.matches("button[type=submit],input[type=submit]") || (el.tagName==="BUTTON" && (!el.getAttribute("type") || el.getAttribute("type")==="submit")); if(submit) { const state=window.__browserSubmitGuard || (window.__browserSubmitGuard=new WeakMap()); const now=Date.now(),last=state.get(form || el) || 0; if(now-last<1800) throw new Error("DUPLICATE_SUBMIT_GUARDED: A repeated submit was blocked."); state.set(form || el,now); } el.scrollIntoView({block:"center"}); el.click(); return {clicked:true,tag:el.tagName,text:String(el.innerText || el.getAttribute("aria-label") || "").slice(0,300)};` : `if(!(el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || el.isContentEditable)) throw new Error("Target is not editable."); const value=${js(String(args.value ?? ""))}; el.focus(); if(el.isContentEditable) el.textContent=value; else { const setter=Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el),"value")?.set; setter?.call(el,value); } el.dispatchEvent(new Event("input",{bubbles:true})); el.dispatchEvent(new Event("change",{bubbles:true})); return {filled:true,tag:el.tagName};`} } )()`);
+    return resolved.frame.executeJavaScript(`(() => { const {el}=${resolveScript(args)}; ${name === "browser_click" ? `const form=el.closest("form"), submit=el.matches("button[type=submit],input[type=submit]") || (el.tagName==="BUTTON" && (!el.getAttribute("type") || el.getAttribute("type")==="submit")); if(submit) { const state=window.__browserSubmitGuard || (window.__browserSubmitGuard=new WeakMap()); const now=Date.now(),last=state.get(form || el) || 0; if(now-last<1800) throw new Error("DUPLICATE_SUBMIT_GUARDED: A repeated submit was blocked."); state.set(form || el,now); } el.scrollIntoView({block:"center"}); el.click(); return {clicked:true,tag:el.tagName,text:String(el.innerText || el.getAttribute("aria-label") || "").slice(0,300)};` : `if(!(el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || el.isContentEditable)) throw new Error("Target is not editable."); const value=${js(String(args.value ?? ""))}; el.focus(); if(el.isContentEditable) el.textContent=value; else { const setter=Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el),"value")?.set; setter?.call(el,value); } el.dispatchEvent(new Event("input",{bubbles:true})); el.dispatchEvent(new Event("change",{bubbles:true})); return {filled:true,tag:el.tagName};`} } )()`);
   }
   if (name === "browser_snapshot") return snapshot(page, args);
   if (name === "browser_frames") {
@@ -248,25 +266,33 @@ export async function callNativeBrowserTool(name: string, args: Record<string, u
       if(selector) el=document.querySelector(selector);
       if(!el) { let node=document.activeElement; while(node && node!==document.body) { const s=getComputedStyle(node); if((s.overflowY==="auto"||s.overflowY==="scroll"||s.overflowX==="auto"||s.overflowX==="scroll") && (node.scrollHeight>node.clientHeight+2||node.scrollWidth>node.clientWidth+2)) {el=node;break;} node=node.parentElement; } }
       if(!el) el=document.scrollingElement || document.documentElement;
-      const before={top:el.scrollTop,left:el.scrollLeft,height:el.scrollHeight,width:el.scrollWidth};
+      const before={top:el.scrollTop,left:el.scrollLeft,height:el.scrollHeight,width:el.scrollWidth}; window.__browserScrollTarget=el;
       const delta=${amount};
       if(${js(direction)}==="down") el.scrollBy({top:delta,behavior:"instant"});
       if(${js(direction)}==="up") el.scrollBy({top:-delta,behavior:"instant"});
       if(${js(direction)}==="right") el.scrollBy({left:delta,behavior:"instant"});
       if(${js(direction)}==="left") el.scrollBy({left:-delta,behavior:"instant"});
-      return {container:el===document.scrollingElement?"document":el.tagName.toLowerCase(),before};
+      window.__browserScrollTarget=el; return {container:el===document.scrollingElement?"document":el.tagName.toLowerCase(),before};
     })()`);
     await new Promise(resolve => setTimeout(resolve, settle));
-    const after = await page.webContents.executeJavaScript(`(() => { const el=document.querySelector(${selector}) || document.scrollingElement || document.documentElement; return {top:el.scrollTop,left:el.scrollLeft,height:el.scrollHeight,width:el.scrollWidth}; })()`);
+    const after = await page.webContents.executeJavaScript(`(() => { const el=window.__browserScrollTarget || document.scrollingElement || document.documentElement; return {top:el.scrollTop,left:el.scrollLeft,height:el.scrollHeight,width:el.scrollWidth}; })()`);
     return { ...result, after, lazyLoadSettled: result.before.height===after.height && result.before.width===after.width };
   }
   if (name === "browser_select" || name === "browser_check" || name === "browser_press_key" || name === "browser_hover") {
     const resolved = await resolveElement(page, args);
     const operation = name === "browser_select" ? `if(!(el instanceof HTMLSelectElement)) throw new Error("Target is not a select control."); const value=${js(String(args.value ?? ""))}; const label=${js(String(args.label ?? ""))}; const option=Array.from(el.options).find(o=>o.value===value || (label && o.text.trim()===label)); if(!option) throw new Error("Select option was not found."); el.value=option.value; el.dispatchEvent(new Event("input",{bubbles:true})); el.dispatchEvent(new Event("change",{bubbles:true})); return {selected:true,value:el.value,label:option.text};` :
-      name === "browser_check" ? `if(!(el instanceof HTMLInputElement) || !["checkbox","radio"].includes(el.type)) throw new Error("Target is not a checkbox or radio."); const checked=${js(args.checked === true)}; if(el.checked!==checked) { el.click(); } return {checked:el.checked};` :
+      name === "browser_check" ? `if(!(el instanceof HTMLInputElement) || !["checkbox","radio"].includes(el.type)) throw new Error("Target is not a checkbox or radio."); const checked=${js(args.checked === true)}; if(el.checked!==checked) { el.checked=checked; el.dispatchEvent(new Event("input",{bubbles:true})); el.dispatchEvent(new Event("change",{bubbles:true})); } return {checked:el.checked};` :
       name === "browser_hover" ? `const r=el.getBoundingClientRect(); const x=r.left+r.width/2,y=r.top+r.height/2; for(const type of ["pointerover","pointerenter","mouseover","mouseenter","mousemove"]) el.dispatchEvent(new MouseEvent(type,{bubbles:true,clientX:x,clientY:y,view:window})); return {hovered:true};` :
       `const key=${js(String(args.key || ""))}; const allowed=/^(Enter|Tab|Escape|Backspace|Delete|ArrowUp|ArrowDown|ArrowLeft|ArrowRight|Home|End|PageUp|PageDown|Space|[A-Za-z0-9])$/; if(!allowed.test(key)) throw new Error("Unsupported key."); el.focus(); const modifiers=${js(Array.isArray(args.modifiers)?args.modifiers:[])}; const init={key:key==="Space"?" ":key,bubbles:true,cancelable:true,ctrlKey:modifiers.includes("Control"),altKey:modifiers.includes("Alt"),shiftKey:modifiers.includes("Shift"),metaKey:modifiers.includes("Meta")}; el.dispatchEvent(new KeyboardEvent("keydown",init)); if(key==="Enter" && el instanceof HTMLElement && el.form) el.form.requestSubmit(); else if(key==="Space" && el instanceof HTMLElement) el.click(); el.dispatchEvent(new KeyboardEvent("keyup",init)); return {pressed:key,modifiers};`;
-    return page.webContents.executeJavaScript(`(() => { const {el,method,stale}=${resolveScript(args)}; ${operation} })()`);
+    if (name === "browser_press_key") {
+      await resolved.frame.executeJavaScript(`(() => { const {el}=${resolveScript(args)}; el.focus(); })()`);
+      const key = String(args.key || "");
+      const modifiers = (Array.isArray(args.modifiers) ? args.modifiers : []).map(value => ({ Control: "control", Alt: "alt", Shift: "shift", Meta: "meta" } as Record<string, string>)[String(value)]).filter((value): value is string => Boolean(value));
+      page.webContents.sendInputEvent({ type: "keyDown", keyCode: key === "Space" ? " " : key, modifiers });
+      page.webContents.sendInputEvent({ type: "keyUp", keyCode: key === "Space" ? " " : key, modifiers });
+      return { pressed: key, modifiers };
+    }
+    return resolved.frame.executeJavaScript(`(() => { const {el,method,stale}=${resolveScript(args)}; ${operation} })()`);
   }
   throw new Error("Unknown native browser tool.");
 }

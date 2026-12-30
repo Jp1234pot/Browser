@@ -91,7 +91,10 @@ function publishTabs(): void {
 
 function safeWebContents(view: WebContentsView, allowPopups = true, agent = false): void {
   view.webContents.setWindowOpenHandler(({ url }) => {
-    if (allowPopups && isSafeNavigationUrl(url)) void createTab({ url, active: true }, undefined, agent);
+    if (allowPopups && isSafeNavigationUrl(url)) {
+      const previousTabId = activeTabId;
+      void createTab({ url, active: true }, undefined, agent).then(tab => { if (agent) agentReturnTabs.set(tab.id, previousTabId); });
+    }
     return { action: "deny" };
   });
   view.webContents.on("will-navigate", (event, url) => {
@@ -100,6 +103,20 @@ function safeWebContents(view: WebContentsView, allowPopups = true, agent = fals
   view.webContents.on("will-redirect", (event, url) => {
     if (!isSafeNavigationUrl(url)) event.preventDefault();
   });
+}
+
+function closeAgentTabTree(tabId: TabId): TabId | null {
+  const tab = tabs.get(tabId);
+  if (!tab?.state.agent) return activeTabId;
+  for (const [childId, parentId] of [...agentReturnTabs]) if (parentId === tabId) closeAgentTabTree(childId);
+  const restoreTabId = agentReturnTabs.get(tabId) ?? null;
+  agentReturnTabs.delete(tabId);
+  window.contentView.removeChildView(tab.view);
+  tab.view.webContents.close();
+  tabs.delete(tabId);
+  void Promise.all([tab.session.clearStorageData(), tab.session.clearCache()]).catch(() => undefined);
+  if (activeTabId === tabId) activeTabId = restoreTabId && tabs.has(restoreTabId) ? restoreTabId : [...tabs.values()].find(item => item.state.agent)?.state.id ?? null;
+  return activeTabId;
 }
 
 async function createTab(options: CreateTabOptions = {}, restored?: { id: string; title: string }, agent = false): Promise<BrowserTab> {
@@ -323,15 +340,7 @@ async function createWindow(): Promise<void> {
       return tab.id;
     },
     closeAgentPage: async (tabId: string) => {
-      const tab = tabs.get(tabId);
-      if (!tab?.state.agent) return;
-      const restoreTabId = agentReturnTabs.get(tabId);
-      agentReturnTabs.delete(tabId);
-      window.contentView.removeChildView(tab.view);
-      tab.view.webContents.close();
-      tabs.delete(tabId);
-      void Promise.all([tab.session.clearStorageData(), tab.session.clearCache()]).catch(() => undefined);
-      if (activeTabId === tabId) activeTabId = restoreTabId && tabs.has(restoreTabId) ? restoreTabId : tabs.keys().next().value ?? null;
+      closeAgentTabTree(tabId);
       if (!activeTabId) await createTab();
       else tabs.get(activeTabId)?.view.webContents.focus();
       persistTabs();
@@ -347,17 +356,13 @@ async function createWindow(): Promise<void> {
       return active?.state.agent ? { state: active.state, webContents: active.view.webContents } : undefined;
     },
     createAgentPage: async (url: string) => {
+      const previousTabId = activeTabId;
       const tab = await createTab({ url, active: true }, undefined, true);
+      agentReturnTabs.set(tab.id, previousTabId);
       return tab.id;
     },
     closeAgentPage: async (tabId: string) => {
-      const tab = tabs.get(tabId);
-      if (!tab?.state.agent) return;
-      window.contentView.removeChildView(tab.view);
-      tab.view.webContents.close();
-      tabs.delete(tabId);
-      void Promise.all([tab.session.clearStorageData(), tab.session.clearCache()]).catch(() => undefined);
-      if (activeTabId === tabId) activeTabId = [...tabs.values()].find(item => item.state.agent)?.state.id ?? null;
+      closeAgentTabTree(tabId);
       if (activeTabId) tabs.get(activeTabId)?.view.webContents.focus();
       publishTabs();
     },
