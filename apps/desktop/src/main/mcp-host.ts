@@ -248,6 +248,7 @@ function makeTransport(config: McpServerConfig, egressSocketPath?: string, egres
     };
     const proxyPath = app.isPackaged ? join(process.resourcesPath, "app.asar.unpacked", "apps", "desktop", "dist-electron", "main", "mcp-stdio-proxy.js") : join(__dirname, "mcp-stdio-proxy.js");
     const egressBridgePath = app.isPackaged ? join(process.resourcesPath, "app.asar.unpacked", "apps", "desktop", "dist-electron", "main", "mcp-egress-bridge.js") : join(__dirname, "mcp-egress-bridge.js");
+    const browserCachePath = env.PLAYWRIGHT_BROWSERS_PATH && env.PLAYWRIGHT_BROWSERS_PATH !== "0" ? resolve(env.PLAYWRIGHT_BROWSERS_PATH) : join(env.HOME ?? "", process.platform === "darwin" ? "Library" : "", ...(process.platform === "darwin" ? ["Caches", "ms-playwright"] : [".cache", "ms-playwright"]));
     const launch = buildMcpProcessLaunch({
       platform: process.platform,
       command: config.command,
@@ -257,6 +258,7 @@ function makeTransport(config: McpServerConfig, egressSocketPath?: string, egres
       proxyPath,
       egressBridgePath,
       runtimePaths: [process.execPath, egressBridgePath],
+      runtimeDirectories: [browserCachePath],
       windowsJobScriptPath: app.isPackaged ? join(process.resourcesPath, "mcp-windows-job.ps1") : join(app.getAppPath(), "apps", "desktop", "src", "main", "mcp-windows-job.ps1"),
       egressSocketPath,
       egressSocketDir,
