@@ -176,6 +176,8 @@ test("Linux MCP launch requires a broker and creates a loopback-only egress name
   assert.ok(launch.args.includes("setpriv"));
   assert.ok(launch.args.some((value, index) => value === "--tmpfs" && launch.args[index + 1] === "/sys"));
   assert.ok(launch.args.includes("--cap-add"));
+  assert.ok(launch.args.includes("setpriv"));
+  assert.ok(launch.args.includes("--bounding-set=-net_admin"));
   assert.ok(launch.args.includes("/workspace"));
   assert.ok(launch.args.includes("/runtime/egress"));
   assert.ok(launch.args.includes("/home"));
