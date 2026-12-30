@@ -130,7 +130,7 @@ export function buildMcpProcessLaunch(input: {
       const standardRoots = ["/usr", "/bin", "/sbin", "/System", "/Library/Frameworks", "/usr/local", "/opt/homebrew"];
       const within = (value: string, root: string) => value === root || value.startsWith(root.endsWith("/") ? root : root + "/");
       const homeRoot = env.HOME && existsSync(env.HOME) ? realpathSync(env.HOME) : undefined;
-      if (workspaceRoot === "/" || workspaceRoot === homeRoot || workspaceRoot === "/Users" || within(workspaceRoot, "/Users")) throw new Error("macOS stdio MCP requires a narrow working directory; do not use the filesystem root or home directory.");
+      if (workspaceRoot === "/" || workspaceRoot === homeRoot || workspaceRoot === "/Users") throw new Error("macOS stdio MCP requires a narrow working directory; do not use the filesystem root or home directory.");
       const commandCandidate = isAbsolute(command) ? command : command.includes("/") ? resolve(cwd, command) : findExecutable(command, env, "darwin");
       if (!commandCandidate || !existsSync(commandCandidate)) throw new Error("macOS MCP command could not be resolved to an executable inside the sandbox.");
       const commandPath = realpathSync(commandCandidate);
