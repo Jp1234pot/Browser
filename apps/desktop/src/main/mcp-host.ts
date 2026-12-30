@@ -246,15 +246,17 @@ function makeTransport(config: McpServerConfig, egressSocketPath?: string, egres
       sandboxExec: findExecutable("sandbox-exec", env, process.platform),
       ip: findExecutable("ip", env, process.platform) ?? ["/usr/sbin/ip", "/sbin/ip"].find(path => process.platform === "linux" && existsSync(path))
     };
+    const proxyPath = app.isPackaged ? join(process.resourcesPath, "app.asar.unpacked", "apps", "desktop", "dist-electron", "main", "mcp-stdio-proxy.js") : join(__dirname, "mcp-stdio-proxy.js");
+    const egressBridgePath = app.isPackaged ? join(process.resourcesPath, "app.asar.unpacked", "apps", "desktop", "dist-electron", "main", "mcp-egress-bridge.js") : join(__dirname, "mcp-egress-bridge.js");
     const launch = buildMcpProcessLaunch({
       platform: process.platform,
       command: config.command,
       args: withPlaywrightSafetyArgs(config.command, config.args ?? []),
       cwd: config.cwd || undefined,
       env,
-      proxyPath: app.isPackaged ? join(process.resourcesPath, "app.asar.unpacked", "apps", "desktop", "dist-electron", "main", "mcp-stdio-proxy.js") : join(__dirname, "mcp-stdio-proxy.js"),
-      egressBridgePath: app.isPackaged ? join(process.resourcesPath, "app.asar.unpacked", "apps", "desktop", "dist-electron", "main", "mcp-egress-bridge.js") : join(__dirname, "mcp-egress-bridge.js"),
-      runtimePaths: [process.execPath, join(app.isPackaged ? process.resourcesPath : app.getAppPath(), "apps", "desktop", "dist-electron", "main", "mcp-egress-bridge.js")],
+      proxyPath,
+      egressBridgePath,
+      runtimePaths: [process.execPath, egressBridgePath],
       windowsJobScriptPath: app.isPackaged ? join(process.resourcesPath, "mcp-windows-job.ps1") : join(app.getAppPath(), "apps", "desktop", "src", "main", "mcp-windows-job.ps1"),
       egressSocketPath,
       egressSocketDir,
