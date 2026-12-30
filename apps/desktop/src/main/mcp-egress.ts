@@ -2,7 +2,8 @@ import { createServer, type Server, type Socket } from "node:net";
 import { lookup } from "node:dns/promises";
 import { connect as tlsConnect } from "node:tls";
 import { connect as netConnect } from "node:net";
-import { unlink } from "node:fs/promises";
+import { chmod, mkdir, unlink } from "node:fs/promises";
+import { dirname } from "node:path";
 import { matchesDomain } from "./mcp-policy";
 
 const PRIVATE_V4 = /^(?:0\.|10\.|127\.|169\.254\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.|100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.|198\.(?:18|19)\.)/;
@@ -82,11 +83,12 @@ export class McpEgressBroker {
   private server?: Server;
   constructor(readonly socketPath: string, private readonly allowlist: string[]) {}
   async start() {
-    if (!this.allowlist.length) throw new Error("Linux stdio MCP egress requires BROWSER_MCP_EGRESS_ALLOWLIST with explicit hostnames.");
+    await mkdir(dirname(this.socketPath), { recursive: true });
+    await unlink(this.socketPath).catch(() => undefined);
     this.server = createServer(socket => { void handle(socket, this.allowlist); });
     await new Promise<void>((resolve, rejectPromise) => {
       this.server!.once("error", rejectPromise);
-      this.server!.listen(this.socketPath, () => { this.server!.off("error", rejectPromise); resolve(); });
+      this.server!.listen(this.socketPath, () => { this.server!.off("error", rejectPromise); void chmod(this.socketPath, 0o600).then(resolve, rejectPromise); });
     });
     return this.socketPath;
   }
