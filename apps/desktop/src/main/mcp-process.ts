@@ -71,10 +71,15 @@ export function buildMcpProcessLaunch(input: {
         return undefined;
       };
       const safeRuntimeDirectories = resolveRuntimeDirectories(input.runtimeDirectories ?? [], homeRoot, workspaceRoot, standardRoots, within);
-      const runtimeCandidates = [...(input.runtimePaths ?? [process.execPath, input.egressBridgePath]).filter((path): path is string => typeof path === "string" && existsSync(path)).map(path => realpathSync(path)).filter(path => !standardRoots.some(root => within(path, root)) && !within(path, workspaceRoot)).map(path => dirname(path)), ...safeRuntimeDirectories.filter(path => !standardRoots.some(root => within(path, root)) && !within(path, workspaceRoot))];
+      const runtimeCandidates = [...(input.runtimePaths ?? [process.execPath, input.egressBridgePath]).filter((path): path is string => typeof path === "string" && existsSync(path)).map(path => realpathSync(path)).filter(path => !standardRoots.some(root => within(path, root)) && !within(path, workspaceRoot)).map(path => {
+        const marker = "/Contents/MacOS/";
+        const index = path.indexOf(marker);
+        return index >= 0 ? path.slice(0, index) + "/Contents" : dirname(path);
+      }), ...safeRuntimeDirectories.filter(path => !standardRoots.some(root => within(path, root)) && !within(path, workspaceRoot))];
       const nodeRoot = nodeRuntimeRoot(commandPath);
       if (nodeRoot && !runtimeCandidates.includes(nodeRoot)) runtimeCandidates.push(nodeRoot);
-      const runtimeDirs = [...new Set(runtimeCandidates)];
+      const uniqueRuntimeDirs = [...new Set(runtimeCandidates)];
+      const runtimeDirs = uniqueRuntimeDirs.filter(path => !uniqueRuntimeDirs.some(other => other !== path && within(path, other)));
       const commandMounted = standardRoots.some(root => within(commandPath, root)) || inWorkspace || runtimeDirs.some(root => within(commandPath, root));
       if (!commandMounted) throw new Error("Linux MCP command is outside the mounted system/runtime and selected working directory. Install it in a system path or explicitly opt out of stdio sandboxing.");
       const runtimeMounts = runtimeDirs.map((source, index) => ({ source, target: "/runtime/mcp-" + index }));
