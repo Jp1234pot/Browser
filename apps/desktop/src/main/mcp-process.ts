@@ -52,8 +52,9 @@ export function buildMcpProcessLaunch(input: {
   if (platform === "linux") {
     const bwrap = input.executables?.bwrap;
     const prlimit = input.executables?.prlimit;
+    const setpriv = input.executables?.setpriv;
     const ip = input.executables?.ip;
-    if (bwrap && prlimit && ip && input.egressSocketPath && input.egressSocketDir && input.egressBridgePath && !input.allowUnsandboxed) {
+    if (bwrap && prlimit && setpriv && ip && input.egressSocketPath && input.egressSocketDir && input.egressBridgePath && !input.allowUnsandboxed) {
       if (!existsSync(cwd)) throw new Error("Linux MCP working directory does not exist.");
       const workspaceRoot = realpathSync(cwd);
       const standardRoots = ["/usr", "/bin", "/sbin", "/lib", "/lib64", "/opt"];
@@ -102,7 +103,7 @@ export function buildMcpProcessLaunch(input: {
       for (const mount of runtimeMounts) runtimeMountArgs.push("--dir", mount.target, "--ro-bind", mount.source, mount.target);
       const sandboxPath = ["/usr/local/sbin", "/usr/local/bin", "/usr/sbin", "/usr/bin", "/sbin", "/bin", "/workspace/node_modules/.bin", ...runtimeMounts.map(mount => mount.target + "/bin"), dirname(sandboxCommand), dirname(sandboxBridge ?? "/bin/node"), ip ? dirname(ip) : ""].filter(Boolean).join(":");
       const sandboxArgs = [
-        "--die-with-parent", "--new-session", "--unshare-user", "--unshare-pid", "--unshare-net", "--unshare-ipc", "--unshare-uts", "--cap-add", "CAP_NET_ADMIN",
+        "--die-with-parent", "--new-session", "--unshare-user", "--unshare-pid", "--unshare-net", "--unshare-ipc", "--unshare-uts", "--cap-add", "CAP_NET_ADMIN", "--cap-add", "CAP_SETPCAP",
         "--ro-bind", "/", "/", "--tmpfs", "/workspace", "--ro-bind", workspaceRoot, "/workspace",
         ...runtimeMountArgs,
         ...sensitiveDirectoryMasks,
@@ -114,7 +115,7 @@ export function buildMcpProcessLaunch(input: {
         "--clearenv", "--setenv", "PATH", sandboxPath,
         ...Object.entries(env).filter(([key]) => key !== "PATH" && key !== "PLAYWRIGHT_BROWSERS_PATH").flatMap(([key, value]) => ["--setenv", key, value]),
         "--setenv", "HOME", "/tmp/mcp-home", "--setenv", "TMPDIR", "/tmp", "--setenv", "PLAYWRIGHT_BROWSERS_PATH", browserCacheTarget, "--setenv", "ELECTRON_RUN_AS_NODE", "1",
-        "--chdir", "/workspace", "--", "/bin/sh", "-c", "ip link set lo up && exec \"$@\"", "mcp-egress", sandboxProcessExec, sandboxBridge, sandboxSocketPath, sandboxCommand, ...args
+        "--chdir", "/workspace", "--", "/bin/sh", "-c", "ip link set lo up && exec setpriv --bounding-set=-net_admin -- \"$@\"", "mcp-egress", sandboxProcessExec, sandboxBridge, sandboxSocketPath, sandboxCommand, ...args
       ];
       return {
         command: process.execPath,
