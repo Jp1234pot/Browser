@@ -182,6 +182,19 @@ test("Linux MCP launch requires a broker and creates a loopback-only egress name
   assert.equal(launch.cwd, process.cwd());
 });
 
+test("MCP runtime cache mounts cannot expose the entire home directory", () => {
+  const home = process.env.HOME;
+  assert.ok(home);
+  const shared = {
+    command: process.execPath, args: ["server.js"], cwd: process.cwd(), env: { ...process.env, PATH: process.env.PATH ?? "/usr/bin:/bin" },
+    proxyPath: "/app/mcp-stdio-proxy.js", runtimeDirectories: [home],
+    egressBridgePath: "/app/mcp-egress-bridge.js", egressSocketPath: "/var/tmp/bmcp-test/egress.sock", egressSocketDir: "/var/tmp/bmcp-test",
+    executables: { bwrap: "/usr/bin/bwrap", prlimit: "/usr/bin/prlimit", ip: "/usr/sbin/ip" }
+  };
+  assert.throws(() => buildMcpProcessLaunch({ ...shared, platform: "linux" }), /narrow directory/);
+  assert.throws(() => buildMcpProcessLaunch({ ...shared, platform: "darwin", executables: { sandboxExec: "/usr/bin/sandbox-exec" } }), /narrow directory/);
+});
+
 test("Windows MCP launch uses a Job Object wrapper rather than an unsupervised child", () => {
   assert.throws(() => buildMcpProcessLaunch({
     platform: "win32", command: "node", args: ["server.js"], env: { SYSTEMROOT: "C:\\Windows" }, proxyPath: "C:\\app\\proxy.js"

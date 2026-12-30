@@ -1,4 +1,4 @@
-import { existsSync, realpathSync } from "node:fs";
+import { existsSync, realpathSync, statSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve, win32 } from "node:path";
 
 export type McpProcessPlatform = "linux" | "darwin" | "win32" | string;
@@ -18,6 +18,17 @@ export function findExecutable(name: string, env: Record<string, string>, platfo
   return undefined;
 }
 
+function resolveRuntimeDirectories(paths: string[], homeRoot: string | undefined, workspaceRoot: string, standardRoots: string[], within: (value: string, root: string) => boolean) {
+  return paths.filter(path => existsSync(path)).map(path => {
+    const resolved = realpathSync(path);
+    if (!statSync(resolved).isDirectory()) throw new Error("MCP runtime cache path must be a directory.");
+    const insideHome = Boolean(homeRoot && resolved !== homeRoot && within(resolved, homeRoot));
+    const insideWorkspace = within(resolved, workspaceRoot);
+    const insideSystem = standardRoots.some(root => within(resolved, root));
+    if (!insideHome && !insideWorkspace && !insideSystem) throw new Error("MCP runtime cache must be a narrow directory inside the selected workspace, user home, or a standard system runtime.");
+    return resolved;
+  });
+}
 export function buildMcpProcessLaunch(input: {
   platform: McpProcessPlatform;
   command: string;
@@ -59,7 +70,8 @@ export function buildMcpProcessLaunch(input: {
         }
         return undefined;
       };
-      const runtimeCandidates = [...(input.runtimePaths ?? [process.execPath, input.egressBridgePath]).filter((path): path is string => typeof path === "string" && existsSync(path)).map(path => realpathSync(path)).filter(path => !standardRoots.some(root => within(path, root)) && !within(path, workspaceRoot)).map(path => dirname(path)), ...(input.runtimeDirectories ?? []).filter(path => existsSync(path)).map(path => realpathSync(path)).filter(path => !standardRoots.some(root => within(path, root)) && !within(path, workspaceRoot))];
+      const safeRuntimeDirectories = resolveRuntimeDirectories(input.runtimeDirectories ?? [], homeRoot, workspaceRoot, standardRoots, within);
+      const runtimeCandidates = [...(input.runtimePaths ?? [process.execPath, input.egressBridgePath]).filter((path): path is string => typeof path === "string" && existsSync(path)).map(path => realpathSync(path)).filter(path => !standardRoots.some(root => within(path, root)) && !within(path, workspaceRoot)).map(path => dirname(path)), ...safeRuntimeDirectories.filter(path => !standardRoots.some(root => within(path, root)) && !within(path, workspaceRoot))];
       const nodeRoot = nodeRuntimeRoot(commandPath);
       if (nodeRoot && !runtimeCandidates.includes(nodeRoot)) runtimeCandidates.push(nodeRoot);
       const runtimeDirs = [...new Set(runtimeCandidates)];
@@ -75,7 +87,7 @@ export function buildMcpProcessLaunch(input: {
       const bridgeRealPath = input.egressBridgePath && existsSync(input.egressBridgePath) ? realpathSync(input.egressBridgePath) : input.egressBridgePath;
       const sandboxBridge = bridgeRealPath ? mapPath(bridgeRealPath) : input.egressBridgePath!;
       const sandboxSocketPath = "/runtime/egress/" + basename(input.egressSocketPath);
-      const browserCacheSource = input.runtimeDirectories?.[0] && existsSync(input.runtimeDirectories[0]) ? realpathSync(input.runtimeDirectories[0]) : undefined;
+      const browserCacheSource = safeRuntimeDirectories[0];
       const browserCacheTarget = browserCacheSource ? mapPath(browserCacheSource) : "/tmp/mcp-home/.cache/ms-playwright";
       const sandboxProcessExec = mapPath(realpathSync(process.execPath));
       const runtimeMountArgs: string[] = ["--tmpfs", "/runtime"];
@@ -112,7 +124,7 @@ export function buildMcpProcessLaunch(input: {
       const workspaceRoot = resolve(cwd);
       const standardRoots = ["/usr", "/bin", "/sbin", "/System", "/Library/Frameworks", "/usr/local", "/opt/homebrew"];
       const within = (value: string, root: string) => value === root || value.startsWith(root.endsWith("/") ? root : root + "/");
-      const homeRoot = env.HOME ? resolve(env.HOME) : undefined;
+      const homeRoot = env.HOME && existsSync(env.HOME) ? realpathSync(env.HOME) : undefined;
       if (workspaceRoot === "/" || workspaceRoot === homeRoot || workspaceRoot === "/Users" || within(workspaceRoot, "/Users")) throw new Error("macOS stdio MCP requires a narrow working directory; do not use the filesystem root or home directory.");
       const commandCandidate = isAbsolute(command) ? command : command.includes("/") ? resolve(cwd, command) : findExecutable(command, env, "darwin");
       if (!commandCandidate || !existsSync(commandCandidate)) throw new Error("macOS MCP command could not be resolved to an executable inside the sandbox.");
@@ -124,7 +136,8 @@ export function buildMcpProcessLaunch(input: {
         }
         return undefined;
       };
-      const runtimeCandidates = [...(input.runtimePaths ?? [process.execPath, input.egressBridgePath]).filter((path): path is string => typeof path === "string" && existsSync(path)).map(path => realpathSync(path)).filter(path => !standardRoots.some(root => within(path, root)) && !within(path, workspaceRoot)).map(path => dirname(path)), ...(input.runtimeDirectories ?? []).filter(path => existsSync(path)).map(path => realpathSync(path)).filter(path => !standardRoots.some(root => within(path, root)) && !within(path, workspaceRoot))];
+      const safeRuntimeDirectories = resolveRuntimeDirectories(input.runtimeDirectories ?? [], homeRoot, workspaceRoot, standardRoots, within);
+      const runtimeCandidates = [...(input.runtimePaths ?? [process.execPath, input.egressBridgePath]).filter((path): path is string => typeof path === "string" && existsSync(path)).map(path => realpathSync(path)).filter(path => !standardRoots.some(root => within(path, root)) && !within(path, workspaceRoot)).map(path => dirname(path)), ...safeRuntimeDirectories.filter(path => !standardRoots.some(root => within(path, root)) && !within(path, workspaceRoot))];
       const nodeRoot = nodeRuntimeRoot(commandPath);
       if (nodeRoot && !runtimeCandidates.includes(nodeRoot)) runtimeCandidates.push(nodeRoot);
       const runtimeDirs = [...new Set(runtimeCandidates)];
