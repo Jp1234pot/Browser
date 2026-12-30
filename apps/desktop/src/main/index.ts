@@ -409,6 +409,8 @@ async function createWindow(): Promise<void> {
 }
 
 app.whenReady().then(async () => {
+  session.defaultSession.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
+  session.defaultSession.setPermissionCheckHandler(() => false);
   await initializeStore();
   registerIpc();
   await createWindow();
