@@ -24,7 +24,7 @@ function jsonEqual(left: unknown, right: unknown) {
 }
 
 function safeSchemaPattern(pattern: string) {
-  if (pattern.length > 256 || /\\[1-9]|\\k<|\(\?/.test(pattern) || pattern.includes("(") && /[+*{]/.test(pattern)) return false;
+  if (pattern.length > 256 || /\\[1-9]|\\k<|\(\?/.test(pattern) || pattern.includes("(") && /[+*?{]/.test(pattern)) return false;
   if (/\([^()]*[+*{][^()]*\)[+*{]/.test(pattern) || /\([^()]*\|[^()]*\)[+*{]/.test(pattern)) return false;
   const structural = pattern.replace(/\[(?:\\.|[^\]])*\]/g, "").replace(/\\./g, "");
   const unbounded = structural.match(/[+*]|\{\d+,\}/g) ?? [];
