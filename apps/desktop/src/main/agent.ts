@@ -376,7 +376,8 @@ async function runSessionWithCassette(sessionId: string, userMessage: string, ru
     if (!config) throw new Error("Configure an LLM provider in Assistant settings before sending a message.");
     const sourceTabId = getActiveBrowserTabId();
     const sourceUrl = getActiveBrowserPageUrl(sourceTabId) ?? "about:blank";
-    if (/^https?:\/\//i.test(sourceUrl)) await getTaskStore().update(taskId, state => { if (!state.visitedUrls.includes(sourceUrl)) state.visitedUrls.push(sourceUrl); });
+    const safeSourceUrl = approvalUrl(sourceUrl) ?? sourceUrl;
+    if (/^https?:\/\//i.test(safeSourceUrl)) await getTaskStore().update(taskId, state => { if (!state.visitedUrls.includes(safeSourceUrl)) state.visitedUrls.push(safeSourceUrl); });
     const agentPageId = await createAgentBrowserPage(sourceUrl);
     agentTabId = agentPageId;
     if (!session.messages.length) {
@@ -463,7 +464,7 @@ async function runSessionWithCassette(sessionId: string, userMessage: string, ru
         const checkpointKind = irreversibleCheckpoint(binding.name, requested.arguments, targetDescription);
         let checkpoint: AgentCheckpoint | undefined;
         if (checkpointKind) {
-          checkpoint = { id: randomUUID(), stepId, kind: checkpointKind, tool: binding.name, target: String(requested.arguments.targetRef ?? requested.arguments.ref ?? requested.arguments.selector ?? requested.arguments.url ?? ""), status: "pending", createdAt: Date.now() };
+          checkpoint = { id: randomUUID(), stepId, kind: checkpointKind, tool: binding.name, target: (() => { const value = String(requested.arguments.targetRef ?? requested.arguments.ref ?? requested.arguments.selector ?? requested.arguments.url ?? ""); return approvalUrl(value) ?? value; })(), status: "pending", createdAt: Date.now() };
           await getTaskStore().update(taskId, state => { state.pendingCheckpoints.push(checkpoint!); });
           await appendTrace(sessionId, runId, trace, { type: "checkpoint-created", checkpointId: checkpoint.id, kind: checkpoint.kind, stepId, target: checkpoint.target });
         }
@@ -541,7 +542,7 @@ async function runSessionWithCassette(sessionId: string, userMessage: string, ru
             if (!state.completedStepIds.includes(stepId)) state.completedStepIds.push(stepId);
             const currentUrl = getActiveBrowserPageUrl(binding.targetTabId);
             const candidates = [currentUrl, typeof output === "object" && output && "url" in output ? String((output as { url: unknown }).url) : "", typeof requested.arguments.url === "string" ? requested.arguments.url : ""];
-            for (const value of candidates) if (typeof value === "string" && /^https?:\/\//i.test(value) && !state.visitedUrls.includes(value)) state.visitedUrls.push(value);
+            for (const value of candidates) if (typeof value === "string" && /^https?:\/\//i.test(value)) { const safe = approvalUrl(value) ?? value; if (!state.visitedUrls.includes(safe)) state.visitedUrls.push(safe); }
           });
           await appendTrace(sessionId, runId, trace, { type: "tool-result", callId: call.id, resultHash: createHash("sha256").update(serialized).digest("hex"), durationMs: Date.now() - started });
           const warnings = pageWarningSignals(serialized);
