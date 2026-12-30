@@ -115,7 +115,7 @@ test("MCP argument validation rejects schema mismatches before authorization", (
 });
 
 test("quarantined tool output carries provenance and a byte ceiling", () => {
-  const output = quarantineToolData({ origin: "https://example.com", source: "MCP tool output", frameDepth: 2, isCrossOrigin: true }, { text: "x".repeat(200) }, 80);
+  const output = quarantineToolData({ origin: "https://example.com", source: "MCP tool output", frameDepth: 2, isCrossOrigin: true }, { text: "x".repeat(2000) }, 400);
   const envelope = JSON.parse(output);
   assert.equal(envelope.trust, "UNTRUSTED_EXTERNAL_TOOL_DATA");
   assert.equal(envelope.origin, "https://example.com");
