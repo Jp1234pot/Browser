@@ -42,7 +42,7 @@ test("Linux MCP sandbox masks home, blocks direct egress, and routes proxy reque
     egressSocketDir: socketDir,
     executables: linuxTools
   });
-  const child = spawn(launch.command, launch.args, { cwd: launch.cwd, env: launch.env, stdio: ["ignore", "pipe", "pipe"], detached: true });
+  const child = spawn(launch.command, launch.args, { cwd: launch.cwd, env: launch.env, stdio: ["pipe", "pipe", "pipe"], detached: true });
   let stdout = "";
   let stderr = "";
   child.stdout?.on("data", chunk => { stdout += chunk.toString(); });
@@ -50,7 +50,7 @@ test("Linux MCP sandbox masks home, blocks direct egress, and routes proxy reque
   try {
     const result = await new Promise<{ code: number | null; signal: NodeJS.Signals | null }>((resolve, reject) => {
       const timer = setTimeout(() => {
-        try { process.kill(-child.pid!, "SIGKILL"); } catch {}
+        try { child.kill("SIGTERM"); } catch {}
         reject(new Error("Linux sandbox launch timed out. " + stderr));
       }, 18000);
       child.once("error", error => { clearTimeout(timer); reject(error); });
