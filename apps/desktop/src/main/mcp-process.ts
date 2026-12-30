@@ -72,7 +72,7 @@ export function buildMcpProcessLaunch(input: {
       };
       const sandboxCommand = mapPath(commandPath);
       const bridgeRealPath = input.egressBridgePath && existsSync(input.egressBridgePath) ? realpathSync(input.egressBridgePath) : input.egressBridgePath;
-      const sandboxBridge = bridgeRealPath ? mapPath(bridgeRealPath) : undefined;
+      const sandboxBridge = bridgeRealPath ? mapPath(bridgeRealPath) : input.egressBridgePath!;
       const sandboxSocketPath = "/runtime/egress/" + basename(input.egressSocketPath);
       const sandboxProcessExec = mapPath(realpathSync(process.execPath));
       const runtimeMountArgs: string[] = ["--tmpfs", "/runtime"];
