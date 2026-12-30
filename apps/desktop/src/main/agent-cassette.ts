@@ -32,7 +32,10 @@ export class AgentCassette {
     const sequence = this.records.length + 1;
     const previousHash = this.head;
     const hash = createHash("sha256").update(previousHash + "\n" + sequence + "\n" + serialized).digest("hex");
-    this.records.push({ sequence, previousHash, hash, payload: structuredClone(payload) });
+    let cloned: CassettePayload;
+    try { cloned = structuredClone(payload); }
+    catch { this.truncated = true; return false; }
+    this.records.push({ sequence, previousHash, hash, payload: cloned });
     this.head = hash;
     this.bytes += size;
     return true;
